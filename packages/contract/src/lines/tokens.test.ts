@@ -1,5 +1,13 @@
 import { describe, expect, test } from 'vitest';
-import { readKeyAt, readList, readPath, readSteps, readWords } from '../../test/line-reading.ts';
+import {
+  type ReadSite,
+  readKeyAt,
+  readList,
+  readPath,
+  readSiteList,
+  readSteps,
+  readWords,
+} from '../../test/line-reading.ts';
 import { seededNext } from '../../test/random-schemas.ts';
 import {
   authorPathOf,
@@ -9,13 +17,13 @@ import {
   kindWordsOf,
   oneProviderSentence,
   packageLabelOf,
+  recordOf,
   requiresEarlierSentence,
   type Site,
   siteTextOf,
   type Token,
   tokenOf,
   wordOf,
-  wordsOf,
   writtenTextOf,
 } from '../internal/index.ts';
 
@@ -68,6 +76,29 @@ function itemWordsOf(value: unknown): readonly string[] {
   }
   const kind = kindWordsOf(value);
   return kind === undefined ? [String(value)] : kind.split(' ');
+}
+
+type IdentifiedSite = Extract<Site, { readonly kind: 'endpoint' | 'event' | 'command' }>;
+
+/** A drawn Endpoint, Event or Command site: its identity as drawn, a method and a path, or a name and a version. */
+function siteFrom(drawn: Draws): IdentifiedSite {
+  const roll = drawn.next();
+  if (roll < 0.5) {
+    return {
+      kind: 'endpoint',
+      identity: `${drawn.next() < 0.5 ? 'GET' : textFrom(drawn)} /${textFrom(drawn)}`,
+      name: textFrom(drawn),
+    };
+  }
+  return { kind: roll < 0.75 ? 'event' : 'command', identity: `${textFrom(drawn)}@1` };
+}
+
+/** What a reader of a list of sites takes from a site. */
+function readSiteOf(site: IdentifiedSite): ReadSite {
+  if (site.kind === 'endpoint') {
+    return { kind: 'endpoints', identity: site.identity, name: site.name };
+  }
+  return { kind: site.kind === 'event' ? 'events' : 'commands', identity: site.identity };
 }
 
 const draws = (seed: number): Draws => ({ next: seededNext(seed), used: new Set() });
@@ -134,7 +165,7 @@ describe('the items of a line read back', () => {
     for (let draw = 0; draw < drawCount; draw++) {
       const texts = textsFrom(drawn, 6).concat(textFrom(drawn));
 
-      const line = wordsOf(texts.map(wordOf));
+      const line = recordOf(texts.map(wordOf));
 
       expect(readWords(line), JSON.stringify(texts)).toEqual(texts);
     }
@@ -148,7 +179,7 @@ describe('the items of a line read back', () => {
       );
 
       const line = joinedOf(
-        records.map((record) => wordsOf(record.map(wordOf))),
+        records.map((record) => recordOf(record.map(wordOf))),
         'and',
       );
 
@@ -232,6 +263,25 @@ describe('the writers of a Token read back', () => {
     }
   });
 
+  test('a list of drawn sites reads back as one site each, whatever its identities hold', () => {
+    const drawn = draws(598);
+    const seen = { bare: 0, quoted: 0 };
+    for (let draw = 0; draw < drawCount; draw++) {
+      const sites = Array.from({ length: 1 + Math.floor(drawn.next() * 5) }, () => siteFrom(drawn));
+      const closing = drawn.next() < 0.5 ? 'and' : 'or';
+
+      const line = joinedOf(sites.map(siteTextOf), closing);
+
+      expect(readSiteList(line), line).toEqual(sites.map(readSiteOf));
+      const endpoints = sites.filter(({ kind }) => kind === 'endpoint').map(siteTextOf);
+      const quoted = endpoints.filter((text) => text.startsWith('endpoints."')).length;
+      seen.quoted += quoted;
+      seen.bare += endpoints.length - quoted;
+    }
+    expect(seen.bare).toBeGreaterThan(drawCount / 100);
+    expect(seen.quoted).toBeGreaterThan(drawCount / 100);
+  });
+
   test('the steps of an author path read back as the fields and positions they were', () => {
     const drawn = draws(596);
     for (let draw = 0; draw < drawCount; draw++) {
@@ -280,13 +330,28 @@ describe('the types of a line', () => {
       joinedOf(tokens, 'or'),
       joinedOf(['a', 'b'], 'and'),
       joinedOf(names.map(wordOf), 'and'),
-      wordsOf([token, 'x', wordOf(names[0] ?? '')]),
+      recordOf([token, 'x', wordOf(names[0] ?? '')]),
       oneProviderSentence(['a', 'b']),
       exactParamsSentence(names.map(wordOf)),
       requiresEarlierSentence('guard', ['a']),
     ];
 
     expect(lines.length).toBe(8);
+  });
+
+  test('a literal or a Token, an empty list and a union of lists are taken', () => {
+    const ofEither = (name: 'a' | Token) => joinedOf([name], 'and');
+    const ofNone = (names: never[]) => joinedOf(names, 'and');
+    const ofOne = (names: [never]) => joinedOf(names, 'and');
+    const ofUnion = (names: readonly ['a', 'b'] | Token[]) => joinedOf(names, 'and');
+
+    expect([ofEither('a'), ofNone([]), ofUnion(['a', 'b']), ofUnion([wordOf('c')])]).toEqual([
+      'a',
+      '',
+      'a and b',
+      'c',
+    ]);
+    expect(ofOne).toBeTypeOf('function');
   });
 
   test('a literal tuple keeps its literal sentence', () => {
@@ -305,6 +370,7 @@ describe('the types of a line', () => {
     const upcast: readonly string[] = ['a'].map(wordOf);
     const braced = '{x}' as `{${string}}`;
     const either = 'a' as 'a' | string;
+    const unknowns: unknown[] = [wide];
 
     const refusals = [
       // @ts-expect-error TS2322 a wide string is no Token
@@ -319,8 +385,14 @@ describe('the types of a line', () => {
       joinedOf([braced], 'and'),
       // @ts-expect-error TS2322 a number is no text
       joinedOf([1], 'and'),
+      // @ts-expect-error TS2322 a key of a path is no item, since a bare `and` closes a list
+      joinedOf([dottedPathOf(['and']), dottedPathOf(['x'])], 'and'),
+      // @ts-expect-error TS2322 a key of a path is no item, since a bare `or` closes a list
+      joinedOf([tokenOf('or'), tokenOf('b')], 'or'),
+      // @ts-expect-error TS2345 a list of unknown is no list of Tokens
+      joinedOf(unknowns, 'and'),
       // @ts-expect-error TS2322 a wide string is no Token
-      wordsOf([wide, 'x']),
+      recordOf([wide, 'x']),
       // @ts-expect-error TS2345 a list of strings is no list of Tokens
       exactParamsSentence(wides),
       // @ts-expect-error TS2345 a list of strings is no list of Tokens
@@ -329,7 +401,7 @@ describe('the types of a line', () => {
       requiresEarlierSentence('guard', wides),
     ];
 
-    expect(refusals.length).toBe(10);
+    expect(refusals.length).toBe(13);
   });
 
   test('a generic wrapper over strings is refused and one over Tokens is taken', () => {

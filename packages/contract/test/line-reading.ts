@@ -151,3 +151,79 @@ export function readSteps(line: string): readonly (string | number)[] | undefine
   }
   return steps;
 }
+
+/** A site a reader takes from a list of sites: the word that starts it, its identity and, for an Endpoint, its name. */
+export type ReadSite = {
+  readonly kind: 'endpoints' | 'events' | 'commands';
+  readonly identity: string;
+  readonly name?: string;
+};
+
+const bareEndpointIdentity = /[A-Za-z0-9_@/$.:+~-]+ \/[A-Za-z0-9_@/$.:+~{}-]*/y;
+
+/** The identity after `endpoints.`: a JSON string, or a method, a space and a path with `{}`. */
+function readEndpointIdentity(line: string, from: number): Word | undefined {
+  if (line[from] === '"') {
+    return readWord(line, from, 'item');
+  }
+  bareEndpointIdentity.lastIndex = from;
+  const text = bareEndpointIdentity.exec(line)?.[0];
+  return text === undefined ? undefined : { text, end: from + text.length, isClosing: false };
+}
+
+/** One site at `from`: `endpoints.GET /orders/{} (getOrder)`, `events.OrderCreated@2` or `commands.Charge@1`. */
+function readSite(
+  line: string,
+  from: number,
+): { readonly site: ReadSite; readonly end: number } | undefined {
+  const kind = /(endpoints|events|commands)\./y;
+  kind.lastIndex = from;
+  const word = kind.exec(line)?.[1] as ReadSite['kind'] | undefined;
+  if (word === undefined) {
+    return undefined;
+  }
+  const start = from + word.length + 1;
+  if (word !== 'endpoints') {
+    const identity = readWord(line, start, 'item');
+    return identity === undefined
+      ? undefined
+      : { site: { kind: word, identity: identity.text }, end: identity.end };
+  }
+  const identity = readEndpointIdentity(line, start);
+  if (identity === undefined || !line.startsWith(' (', identity.end)) {
+    return undefined;
+  }
+  const name = readWord(line, identity.end + 2, 'path');
+  return name !== undefined && line[name.end] === ')'
+    ? { site: { kind: word, identity: identity.text, name: name.text }, end: name.end + 1 }
+    : undefined;
+}
+
+/**
+ * The sites of a list of sites, `endpoints.GET /a (one), events.B@1 and commands.C@1`, or
+ * `undefined` when the line is no such list: one site for each item the list separates.
+ */
+export function readSiteList(line: string): readonly ReadSite[] | undefined {
+  const sites: ReadSite[] = [];
+  let position = 0;
+  for (;;) {
+    const read = readSite(line, position);
+    if (read === undefined) {
+      return undefined;
+    }
+    sites.push(read.site);
+    position = read.end;
+    if (position === line.length) {
+      return sites;
+    }
+    const closing = /^ (?:and|or) /.exec(line.slice(position));
+    if (closing !== null) {
+      const last = readSite(line, position + closing[0].length);
+      return last?.end === line.length ? [...sites, last.site] : undefined;
+    }
+    if (!line.startsWith(', ', position)) {
+      return undefined;
+    }
+    position += 2;
+  }
+}

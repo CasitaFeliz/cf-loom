@@ -8,7 +8,7 @@ declare const token: unique symbol;
 export type Token = string & { readonly [token]: true };
 
 /** A text a line takes as one item: a Token, or a literal of cf-loom's own; a wide `string` is a Token it lacks. */
-export type Listable<Name> = Name extends Token
+export type OneItem<Name> = Name extends Token
   ? Name
   : Name extends string
     ? Record<never, never> extends Record<Name, true>
@@ -16,8 +16,18 @@ export type Listable<Name> = Name extends Token
       : Name
     : Token;
 
-/** What an item of a list or a record may be on a line without quotes: no separator and no line break. */
-const itemText = /^[A-Za-z0-9_@/$.:+~-]+$/;
+/** The names of a list or a record, each one item: a Token or a literal of cf-loom's own. */
+export type OneItemEach<Names extends readonly string[]> = Names & {
+  readonly [Position in keyof Names]: OneItem<Names[Position]>;
+};
+
+/** What an item of a list or a record may be made of on a line without quotes: no separator and no line break. */
+const itemCharacters = 'A-Za-z0-9_@/$.:+~-';
+
+const itemText = new RegExp(`^[${itemCharacters}]+$`);
+
+/** What an Endpoint's identity may be on a line without quotes: a method of the item class, a space, a `/` and the item class and `{}`. */
+const endpointIdentityText = new RegExp(`^[${itemCharacters}]+ /[{}${itemCharacters}]*$`);
 
 /** What a key of a path may be on a line without quotes: an item's characters but the dot that separates keys. */
 const keyText = /^[A-Za-z0-9_@/$-]+$/;
@@ -31,19 +41,32 @@ export function wordOf(text: string): Token {
   return (isPlain ? text : JSON.stringify(text)) as Token;
 }
 
-/** A text as a key of a path stands on a line: itself when made of the path class, else as JSON. */
-export function tokenOf(text: string): Token {
-  return (keyText.test(text) ? text : JSON.stringify(text)) as Token;
+/**
+ * An Endpoint's identity as a line writes it: itself when its method is of the item class and its
+ * path is a `/` and the item class and `{}`, `GET /orders/{}`, else as JSON. It is no item of its
+ * own, since a site writes it among other words.
+ */
+export function endpointIdentityTextOf(identity: string): string {
+  return endpointIdentityText.test(identity) ? identity : JSON.stringify(identity);
 }
 
-/** Words of one item, separated by spaces: `orderPlaced svc.event.OrderCreated.v1 o-1`. */
-export function wordsOf<const Words extends readonly string[]>(
-  words: Words & { readonly [Position in keyof Words]: Listable<Words[Position]> },
-): Token {
+/**
+ * A text as a key of a path stands on a line: itself when made of the path class, else as JSON.
+ * A bare `and` or `or` stands as itself, so it is no item of a list; `wordOf` writes a path as one.
+ */
+export function tokenOf(text: string): string {
+  return keyText.test(text) ? text : JSON.stringify(text);
+}
+
+/**
+ * One item of several words, separated by spaces, `orderPlaced svc.event.OrderCreated.v1 o-1`:
+ * each part is a Token or a literal, and a part that is itself a record reads as its words.
+ */
+export function recordOf<const Words extends readonly string[]>(words: OneItemEach<Words>): Token {
   return words.join(' ') as Token;
 }
 
 /** A path of keys and positions on a line, joined by dots, each key as `tokenOf` writes it: `body.items.0."a.b"`. */
-export function dottedPathOf(path: readonly (string | number)[]): Token {
-  return path.map((step) => tokenOf(String(step))).join('.') as Token;
+export function dottedPathOf(path: readonly (string | number)[]): string {
+  return path.map((step) => tokenOf(String(step))).join('.');
 }

@@ -1,4 +1,4 @@
-import { type Token, tokenOf } from '../lines/index.ts';
+import { tokenOf } from '../lines/index.ts';
 import type { Path } from './nodes.ts';
 
 /** The parts of an Endpoint, a Guard or a Rejection that a difference sits under. */
@@ -153,11 +153,11 @@ export function defTextOf(name: string): string {
  * union's option, `{}` a record's value, `{key}` its key and `<discriminator=value>` a variant;
  * none when there are no steps.
  */
-export function authorPathOf(steps: readonly Step[]): Token | null {
+export function authorPathOf(steps: readonly Step[]): string | null {
   if (steps.length === 0) {
     return null;
   }
-  return steps.map((step, position) => textOf(step, position === 0)).join('') as Token;
+  return steps.map((step, position) => textOf(step, position === 0)).join('');
 }
 
 /**

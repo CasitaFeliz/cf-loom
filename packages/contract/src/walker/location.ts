@@ -1,4 +1,4 @@
-import { type Token, tokenOf } from '../lines/index.ts';
+import { endpointIdentityTextOf, type Token, tokenOf, wordOf } from '../lines/index.ts';
 import {
   authorPathOf,
   chainDown,
@@ -48,21 +48,24 @@ export type Site =
 /** The sites a Change is found at: every kind of site but the Root and a recursive def. */
 export type ChangedSite = EndpointSite | MessageSite | CodeSite | NamedSite;
 
-/** A site as every line names it: `endpoints.GET /orders/{} (getOrder)`, `events.OrderCreated@2`, `(root)`. */
+/**
+ * A site as every line names it: `endpoints.GET /orders/{} (getOrder)`, `events.OrderCreated@2`,
+ * `(root)`. An identity that breaks its grammar is written as JSON, so a site is one item of a list.
+ */
 export function siteTextOf(site: Site): Token {
-  return siteWordsOf(site) as Token;
+  return siteTextUncheckedOf(site) as Token;
 }
 
-function siteWordsOf(site: Site): string {
+function siteTextUncheckedOf(site: Site): string {
   switch (site.kind) {
     case 'root':
       return '(root)';
     case 'endpoint':
-      return `endpoints.${site.identity} (${tokenOf(site.name)})`;
+      return `endpoints.${endpointIdentityTextOf(site.identity)} (${tokenOf(site.name)})`;
     case 'event':
-      return `events.${site.identity}`;
+      return `events.${wordOf(site.identity)}`;
     case 'command':
-      return `commands.${site.identity}`;
+      return `commands.${wordOf(site.identity)}`;
     case 'code':
       return `codes.${tokenOf(site.code)}`;
     case 'group':

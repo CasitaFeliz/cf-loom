@@ -8,7 +8,7 @@
  * refused once per name.
  */
 
-import { type Joined, joinedOf, type Listable } from '../lines/index.ts';
+import { type Joined, joinedOf, type OneItemEach } from '../lines/index.ts';
 
 /** Why a Guard declares `params` or `body` in its demands. */
 export const guardDemandsSentence = 'A Guard demands only headers and query';
@@ -106,7 +106,7 @@ export type OneProviderSentence<Names extends readonly string[]> =
 
 /** Writes `OneProviderSentence`. */
 export function oneProviderSentence<const Names extends readonly string[]>(
-  names: Names & { readonly [Position in keyof Names]: Listable<Names[Position]> },
+  names: OneItemEach<Names>,
 ): OneProviderSentence<Names> {
   return `A Dependency lists one Provider's Endpoints: ${joinedOf<Names, 'and'>(names, 'and')}`;
 }
@@ -117,7 +117,7 @@ export type ExactParamsSentence<Names extends readonly string[]> =
 
 /** Writes `ExactParamsSentence`. */
 export function exactParamsSentence<const Names extends readonly string[]>(
-  names: Names & { readonly [Position in keyof Names]: Listable<Names[Position]> },
+  names: OneItemEach<Names>,
 ): ExactParamsSentence<Names> {
   return `params declares exactly the path's :names: ${joinedOf<Names, 'and'>(names, 'and')}`;
 }
@@ -142,10 +142,7 @@ export type RequiresEarlierSentence<
 export function requiresEarlierSentence<
   Name extends string,
   const Missing extends readonly string[],
->(
-  name: Name,
-  missing: Missing & { readonly [Position in keyof Missing]: Listable<Missing[Position]> },
-): RequiresEarlierSentence<Name, Missing> {
+>(name: Name, missing: OneItemEach<Missing>): RequiresEarlierSentence<Name, Missing> {
   return `${name} requires ${joinedOf<Missing, 'and'>(missing, 'and')} earlier in guards`;
 }
 

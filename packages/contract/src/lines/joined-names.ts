@@ -1,4 +1,4 @@
-import type { Listable } from './tokens.ts';
+import type { OneItemEach } from './tokens.ts';
 
 /** Every name, each after a comma but the first. */
 type CommaJoined<
@@ -33,7 +33,7 @@ export type Joined<
  * name is a Token or a literal of cf-loom's own, so no name splits the list.
  */
 export function joinedOf<const Names extends readonly string[], Closing extends 'and' | 'or'>(
-  names: Names & { readonly [Position in keyof Names]: Listable<Names[Position]> },
+  names: OneItemEach<Names>,
   closing: Closing,
 ): Joined<Names, Closing> {
   const last = names.at(-1);

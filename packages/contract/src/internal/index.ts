@@ -110,16 +110,16 @@ export {
   writtenPartOf,
   writtenShapeOf,
 } from '../issues/index.ts';
-export type { Listable, Token } from '../lines/index.ts';
+export type { Token } from '../lines/index.ts';
 export {
   dottedPathOf,
   joinedOf,
   linesTextOf,
   logOf,
+  recordOf,
   tokenOf,
   unbrokenLineOf,
   wordOf,
-  wordsOf,
 } from '../lines/index.ts';
 export type { Reading, ReadingSource } from '../reading/index.ts';
 export { readingOf } from '../reading/index.ts';

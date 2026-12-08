@@ -4193,11 +4193,11 @@ describe.concurrent('cf-loom check', () => {
   );
 
   test.for([
-    ['events', 'Order\nX@1', 'events.Order\\nX@1'],
-    ['commands', 'Cmd\rX@1', 'commands.Cmd\\rX@1'],
-    ['endpoints', 'GET /a\u0085b', 'endpoints.GET /a\\u0085b (ping)'],
+    ['events', 'Order\nX@1', 'events."Order\\nX@1"'],
+    ['commands', 'Cmd\rX@1', 'commands."Cmd\\rX@1"'],
+    ['endpoints', 'GET /a\u0085b', 'endpoints."GET /a\\u0085b" (ping)'],
   ] as const)(
-    'a Baseline whose %s hold an identity with a line break is printed escaped, so the Change stays on one line',
+    'a Baseline whose %s hold an identity with a line break is printed quoted and escaped, so the Change stays on one line',
     async ([section, key, site], { lab }) => {
       const changed = await aBaselineWithExtraKey(lab, section, key);
 
