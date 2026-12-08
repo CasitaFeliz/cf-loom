@@ -6,6 +6,14 @@ const wordPatterns: Readonly<Record<WordClass, RegExp>> = {
   path: /[A-Za-z0-9_@/$-]+/y,
 };
 
+/**
+ * A key of a path as a line writes it: itself when made of the path class's characters, else as
+ * JSON; written here, from the class the reader takes, apart from the code under test.
+ */
+export function keyTextOf(text: string): string {
+  return new RegExp(`^(?:${wordPatterns.path.source})$`).test(text) ? text : JSON.stringify(text);
+}
+
 type Word = { readonly text: string; readonly end: number; readonly isClosing: boolean };
 
 function closingQuoteOf(line: string, open: number): number | undefined {
