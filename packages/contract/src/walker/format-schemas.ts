@@ -86,24 +86,25 @@ export type RegexBuiltFormat = {
   readonly regexName: string;
 };
 
+const regexBuiltList: readonly RegexBuiltFormat[] = [
+  { format: 'hex', calls: ['z.hex'], regexName: 'hex' },
+  { format: 'hostname', calls: ['z.hostname'], regexName: 'hostname' },
+  { format: 'currency_code', calls: ['z.currencyCode'], regexName: 'currencyCode' },
+  ...hashAlgorithms.flatMap((algorithm) =>
+    hashEncodings.map((encoding): RegexBuiltFormat => {
+      const name: HashName = `${algorithm}_${encoding}`;
+      return { format: name, calls: ['z.hash'], regexName: name };
+    }),
+  ),
+];
+
 /**
  * The formats zod builds from a regex, by the name zod gives each check: their check runs a
  * function, so the walk refuses them and names the `z.regexes` pattern that `.regex()` takes.
  */
-const regexBuiltFormats: ReadonlyMap<string, RegexBuiltFormat> = new Map([
-  ['hex', { format: 'hex', calls: ['z.hex'], regexName: 'hex' }],
-  ['hostname', { format: 'hostname', calls: ['z.hostname'], regexName: 'hostname' }],
-  [
-    'currency_code',
-    { format: 'currency_code', calls: ['z.currencyCode'], regexName: 'currencyCode' },
-  ],
-  ...hashAlgorithms.flatMap((algorithm) =>
-    hashEncodings.map((encoding): [string, RegexBuiltFormat] => {
-      const name: HashName = `${algorithm}_${encoding}`;
-      return [name, { format: name, calls: ['z.hash'], regexName: name }];
-    }),
-  ),
-]);
+const regexBuiltFormats: ReadonlyMap<string, RegexBuiltFormat> = new Map(
+  regexBuiltList.map((built) => [built.format, built]),
+);
 
 /** The format zod builds from a regex by this name, if it is one. */
 export function regexBuiltFormatOf(format: string): RegexBuiltFormat | undefined {
