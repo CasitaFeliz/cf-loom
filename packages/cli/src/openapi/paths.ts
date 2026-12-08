@@ -60,21 +60,33 @@ export function pathConflictLineOf(listed: readonly ListedEndpoint[]): string | 
       firstByShape.set(next.shape, next);
       continue;
     }
-    const position = first.endpoint.params.findIndex(
-      (name, at) => name !== next.endpoint.params[at],
-    );
-    if (position >= 0) {
-      return conflictLineOf(first, next, position);
+    const differing = differingParamOf(first, next);
+    if (differing !== undefined) {
+      return conflictLineOf(first, next, differing);
     }
   }
   return undefined;
 }
 
-function conflictLineOf(first: ListedEndpoint, next: ListedEndpoint, position: number): string {
+/** The first param two Endpoints of one path name differently: its position and the two names. */
+type DifferingParam = { readonly position: number; readonly names: readonly [string, string] };
+
+function differingParamOf(first: ListedEndpoint, next: ListedEndpoint): DifferingParam | undefined {
+  for (const [position, name] of first.endpoint.params.entries()) {
+    const other = next.endpoint.params[position];
+    if (other !== undefined && other !== name) {
+      return { position, names: [name, other] };
+    }
+  }
+  return undefined;
+}
+
+function conflictLineOf(
+  first: ListedEndpoint,
+  next: ListedEndpoint,
+  { position, names: [firstName, nextName] }: DifferingParam,
+): string {
   const identities = joinedOf([wordOf(first.identity), wordOf(next.identity)], 'and');
-  const names = joinedOf(
-    [wordOf(first.endpoint.params[position] ?? ''), wordOf(next.endpoint.params[position] ?? '')],
-    'and',
-  );
+  const names = joinedOf([wordOf(firstName), wordOf(nextName)], 'and');
   return `${identities} name path param ${position + 1} ${names}: an OpenAPI path names it once, so rename one`;
 }

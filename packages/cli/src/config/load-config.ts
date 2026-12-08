@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { joinedOf, wordOf } from '@cf-loom/contract/internal';
+import { joinedOf } from '@cf-loom/contract/internal';
 import { importedModuleOf, oneLineOf } from '../loading/index.ts';
 import { layoutOf, type ServiceLayout } from './layout.ts';
 
@@ -8,7 +8,7 @@ import { layoutOf, type ServiceLayout } from './layout.ts';
 export const configFile = 'cf-loom.config.ts';
 
 /** The fields a configuration takes. */
-const configFields: readonly string[] = ['layout'];
+const configFields = ['layout'] as const;
 
 /**
  * What every command reads of the project's configuration, or why it is wrong. The layout is
@@ -46,9 +46,9 @@ export async function loadConfig(directory: string): Promise<LoadedConfig> {
 }
 
 function loadedOf(config: object): LoadedConfig {
-  const unknown = Object.keys(config).find((key) => !configFields.includes(key));
+  const unknown = Object.keys(config).find((key) => !configFields.some((field) => field === key));
   if (unknown !== undefined) {
-    const takes = `it takes ${joinedOf(configFields.map(wordOf), 'and')}`;
+    const takes = `it takes ${joinedOf(configFields, 'and')}`;
     return failed(`${configFile}: ${unknown} is no field of the configuration: ${takes}`);
   }
   const written = Reflect.get(config, 'layout');
