@@ -539,6 +539,14 @@ describe('consuming over jetstream()', () => {
       (orders: Orders) => `filters ${orders.created}.other, not ${orders.created}`,
     ],
     [
+      'one filtered on a wildcard subject',
+      (orders: Orders) => ({
+        ack_policy: 'explicit' as const,
+        filter_subject: `${orders.created}.>`,
+      }),
+      (orders: Orders) => `filters "${orders.created}.>", not ${orders.created}`,
+    ],
+    [
       'one filtered on no subject',
       () => ({ ack_policy: 'explicit' as const }),
       (orders: Orders) => `filters every subject, not ${orders.created}`,
@@ -571,6 +579,17 @@ describe('consuming over jetstream()', () => {
         priority_policy: 'overflow' as const,
       }),
       () => 'has the priority groups g and h with the policy overflow, which a pull must name',
+    ],
+    [
+      'one with priority groups named as the closing words are',
+      (orders: Orders) => ({
+        ack_policy: 'explicit' as const,
+        filter_subject: orders.created,
+        priority_groups: ['and', 'or'],
+        priority_policy: 'overflow' as const,
+      }),
+      () =>
+        'has the priority groups "and" and "or" with the policy overflow, which a pull must name',
     ],
     [
       'one filtered on two other subjects with priority groups',

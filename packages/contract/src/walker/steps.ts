@@ -1,3 +1,4 @@
+import { tokenOf } from '../lines/index.ts';
 import type { Path } from './nodes.ts';
 
 /** The parts of an Endpoint, a Guard or a Rejection that a difference sits under. */
@@ -139,14 +140,6 @@ function snapshotSegmentsOf(step: Step): Path {
     case 'variant':
       return ['variants', step.value];
   }
-}
-
-/** What a name or a text may be on a line without quotes. */
-const plainToken = /^[\w@/$-]+$/;
-
-/** A text as it stands on a line: itself when plain, else as JSON, so it reads as one token. */
-export function tokenOf(text: string): string {
-  return plainToken.test(text) ? text : JSON.stringify(text);
 }
 
 /** How a recursive schema is named on a line, as a failure's site or where a Change's path starts: `defs.<id>`. */

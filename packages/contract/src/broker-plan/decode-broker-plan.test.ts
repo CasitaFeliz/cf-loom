@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { orderOf, orders } from '../../test/growth.ts';
 import { lineBreaks } from '../../test/line-breaks.ts';
+import { keyTextOf } from '../../test/line-reading.ts';
 import { aRootPackage } from '../../test/root-package.ts';
 import {
   defineCommand,
@@ -346,7 +347,7 @@ describe('reading a broker plan', () => {
     const decoded = decodeBrokerPlan(aPlanWithStream({}, name));
 
     expect(decoded).toEqual(
-      malformed(`streams.${name} is not a Stream name: a Service name after the prefix`),
+      malformed(`streams.${keyTextOf(name)} is not a Stream name: a Service name after the prefix`),
     );
   });
 
@@ -370,7 +371,7 @@ describe('reading a broker plan', () => {
 
   test.each(unreadableStreamNames)('a Stream named "%s" is malformed, naming it', (name) => {
     expect(decodeBrokerPlan(aPlanWithStream({}, name))).toEqual(
-      malformed(`streams.${name} ${notStreamName}`),
+      malformed(`streams.${keyTextOf(name)} ${notStreamName}`),
     );
   });
 
@@ -411,7 +412,9 @@ describe('reading a broker plan', () => {
 
     const decoded = decodeBrokerPlan(aPlanWithDurableConsumer({}, name));
 
-    expect(decoded).toEqual(malformed(`durableConsumers.${name} ${notDurableConsumerName}`));
+    expect(decoded).toEqual(
+      malformed(`durableConsumers.${keyTextOf(name)} ${notDurableConsumerName}`),
+    );
   });
 
   const unreadableSubjects = [

@@ -8,7 +8,7 @@ import { layoutOf, type ServiceLayout } from './layout.ts';
 export const configFile = 'cf-loom.config.ts';
 
 /** The fields a configuration takes. */
-const configFields: readonly string[] = ['layout'];
+const configFields = ['layout'] as const;
 
 /**
  * What every command reads of the project's configuration, or why it is wrong. The layout is
@@ -46,7 +46,7 @@ export async function loadConfig(directory: string): Promise<LoadedConfig> {
 }
 
 function loadedOf(config: object): LoadedConfig {
-  const unknown = Object.keys(config).find((key) => !configFields.includes(key));
+  const unknown = Object.keys(config).find((key) => !configFields.some((field) => field === key));
   if (unknown !== undefined) {
     const takes = `it takes ${joinedOf(configFields, 'and')}`;
     return failed(`${configFile}: ${unknown} is no field of the configuration: ${takes}`);

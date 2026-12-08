@@ -1,5 +1,4 @@
 import { defineCommand, defineEvent, defineGroup, defineService } from '@cf-loom/contract';
-import { joinedOf } from '@cf-loom/contract/internal';
 import type { NatsConnection } from '@nats-io/nats-core';
 import { connect } from '@nats-io/transport-node';
 import { afterAll, beforeAll, describe, expect, onTestFinished, test } from 'vitest';
@@ -68,8 +67,8 @@ function aConnect() {
   return { connect: connectService, opened };
 }
 
-const notHeld = (stream: string, subjects: readonly string[]) =>
-  `The stream ${stream} does not hold ${joinedOf(subjects, 'and')}: apply the Service's Broker plan`;
+const notHeld = (stream: string, [first, second]: readonly [string, string?]) =>
+  `The stream ${stream} does not hold ${second === undefined ? first : `${first} and ${second}`}: apply the Service's Broker plan`;
 
 const absent = (stream: string) =>
   `The stream ${stream} does not exist: apply the Service's Broker plan`;

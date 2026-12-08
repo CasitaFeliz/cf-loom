@@ -1,4 +1,5 @@
 import { lineBreaks } from './line-breaks.ts';
+import { keyTextOf } from './line-reading.ts';
 import { drawnName, drawnVersion } from './random-broker-plans.ts';
 
 type Next = () => number;
@@ -87,9 +88,9 @@ export function placeOf(site: TextSite, text: string): Path {
   return site.isKey ? [...site.path.slice(0, -1), text] : site.path;
 }
 
-/** A path as a plan's refusal writes it: its steps joined by dots. */
+/** A path as a plan's refusal writes it: its keys joined by dots, each as one key. */
 export function dottedOf(path: Path): string {
-  return path.join('.');
+  return path.map((step) => keyTextOf(String(step))).join('.');
 }
 
 const outsideCharacters: readonly string[] = [

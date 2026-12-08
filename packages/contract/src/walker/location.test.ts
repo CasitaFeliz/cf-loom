@@ -7,6 +7,8 @@ import {
   anchoredAuthorPathOf,
   anchoredSnapshotPathOf,
   authorPathOf,
+  identityOf,
+  messageIdentityOf,
   type Site,
   type Step,
   siteTextOf,
@@ -42,6 +44,45 @@ describe('siteTextOf', () => {
       expect(siteTextOf(site)).toBe(text);
     },
   );
+
+  test.for([
+    [
+      { kind: 'endpoint', identity: 'GET /b, endpoints.GET /c', name: 'x' },
+      'endpoints."GET /b, endpoints.GET /c" (x)',
+    ],
+    [{ kind: 'endpoint', identity: 'GET and (x)', name: 'x' }, 'endpoints."GET and (x)" (x)'],
+    [{ kind: 'endpoint', identity: 'GET /a b', name: 'x' }, 'endpoints."GET /a b" (x)'],
+    [{ kind: 'event', identity: 'X@1 and events.Y@1' }, 'events."X@1 and events.Y@1"'],
+    [{ kind: 'command', identity: 'A, B@2' }, 'commands."A, B@2"'],
+  ] as const satisfies readonly (readonly [Site, string])[])(
+    'an identity that breaks its grammar is written as JSON, so it is one site: %j',
+    ([site, text]) => {
+      expect(siteTextOf(site)).toBe(text);
+    },
+  );
+
+  test('a valid identity of an Endpoint, an Event or a Command stands as the Contract wrote it', () => {
+    const next = seededNext(647);
+    const pick = <Value>(values: readonly Value[]): Value =>
+      values[Math.floor(next() * values.length)] as Value;
+    const segments = ['orders', 'a-1', '0', ':orderId', ':id', 'x-y-z'];
+    for (let draw = 0; draw < 2_000; draw++) {
+      const path = `/${Array.from({ length: Math.floor(next() * 4) }, () => pick(segments)).join('/')}`;
+      const method = pick(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS']);
+      const expected = `${method} ${path.replace(/:[a-zA-Z]+/g, '{}')}`;
+      const name = pick(['getOrder', 'listOrders', 'a1']);
+      const version = 1 + Math.floor(next() * 9);
+      const message = `${pick(['OrderCreated', 'Pay', 'a1'])}@${version}`;
+      const [messageName] = message.split('@');
+
+      expect(siteTextOf({ kind: 'endpoint', identity: identityOf(method, path), name })).toBe(
+        `endpoints.${expected} (${name})`,
+      );
+      expect(siteTextOf({ kind: 'event', identity: messageIdentityOf(messageName, version) })).toBe(
+        `events.${message}`,
+      );
+    }
+  });
 });
 
 describe('authorPathOf', () => {
