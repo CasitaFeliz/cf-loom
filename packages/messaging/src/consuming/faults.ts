@@ -1,5 +1,11 @@
 import type { Command, Subscription } from '@cf-loom/contract';
-import { listedIssueLinesOf, logOf } from '@cf-loom/contract/internal';
+import {
+  listedIssueLinesOf,
+  logOf,
+  recordOf,
+  type Token,
+  wordOf,
+} from '@cf-loom/contract/internal';
 import type { Issue } from '@cf-loom/handlers';
 import {
   failureCauseOf,
@@ -11,7 +17,6 @@ import {
 } from '@cf-loom/handlers/internal';
 import type { Delivery } from '../broker/index.ts';
 import type { Consumed } from '../subjects/index.ts';
-import { messageWordsOf } from './message-words.ts';
 
 /**
  * What a Message Handler ended or failed with, which `onServiceFault` receives: the Subscription or
@@ -92,6 +97,16 @@ function causeOf(fault: ConsumedFault): unknown {
     case 'thrown':
       return failureCauseOf(fault);
   }
+}
+
+/** A Message as a line names it: its declaration's name, subject, Broker message id and Fact id, each one word. */
+export function messageWordsOf({
+  name,
+  subject,
+  messageId,
+  factId,
+}: Pick<About, 'name' | 'subject' | 'messageId' | 'factId'>): Token {
+  return recordOf([wordOf(name), wordOf(subject), wordOf(messageId), wordOf(factId)]);
 }
 
 /** What names a Message in a line: its words, then the attempt, the last one marked. */
