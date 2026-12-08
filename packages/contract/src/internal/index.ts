@@ -116,7 +116,7 @@ export {
   joinedOf,
   linesTextOf,
   logOf,
-  recordOf,
+  recordWordsOf,
   tokenOf,
   unbrokenLineOf,
   wordOf,

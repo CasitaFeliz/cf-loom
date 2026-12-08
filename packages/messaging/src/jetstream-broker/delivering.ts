@@ -1,4 +1,4 @@
-import { joinedOf, receivedHeadersOf, recordOf, wordOf } from '@cf-loom/contract/internal';
+import { joinedOf, receivedHeadersOf, recordWordsOf, wordOf } from '@cf-loom/contract/internal';
 import { deliveryOf, type Settlement } from '../broker/index.ts';
 import type { FoundDurableConsumer } from './finding.ts';
 import type { PulledMessage } from './pulled-message.ts';
@@ -12,7 +12,7 @@ export async function deliver(message: PulledMessage, found: FoundDurableConsume
   if (read.kind === 'missing') {
     message.term(
       joinedOf(
-        read.names.map((name) => recordOf(['no', wordOf(name), 'header'])),
+        read.names.map((name) => recordWordsOf(['no', wordOf(name), 'header'])),
         'and',
       ),
     );

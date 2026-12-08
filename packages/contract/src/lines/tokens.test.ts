@@ -17,7 +17,7 @@ import {
   kindWordsOf,
   oneProviderSentence,
   packageLabelOf,
-  recordOf,
+  recordWordsOf,
   requiresEarlierSentence,
   type Site,
   siteTextOf,
@@ -165,7 +165,7 @@ describe('the items of a line read back', () => {
     for (let draw = 0; draw < drawCount; draw++) {
       const texts = textsFrom(drawn, 6).concat(textFrom(drawn));
 
-      const line = recordOf(texts.map(wordOf));
+      const line = recordWordsOf(texts.map(wordOf));
 
       expect(readWords(line), JSON.stringify(texts)).toEqual(texts);
     }
@@ -179,7 +179,7 @@ describe('the items of a line read back', () => {
       );
 
       const line = joinedOf(
-        records.map((record) => recordOf(record.map(wordOf))),
+        records.map((record) => recordWordsOf(record.map(wordOf))),
         'and',
       );
 
@@ -330,7 +330,7 @@ describe('the types of a line', () => {
       joinedOf(tokens, 'or'),
       joinedOf(['a', 'b'], 'and'),
       joinedOf(names.map(wordOf), 'and'),
-      recordOf([token, 'x', wordOf(names[0] ?? '')]),
+      recordWordsOf([token, 'x', wordOf(names[0] ?? '')]),
       oneProviderSentence(['a', 'b']),
       exactParamsSentence(names.map(wordOf)),
       requiresEarlierSentence('guard', ['a']),
@@ -392,7 +392,7 @@ describe('the types of a line', () => {
       // @ts-expect-error TS2345 a list of unknown is no list of Tokens
       joinedOf(unknowns, 'and'),
       // @ts-expect-error TS2322 a wide string is no Token
-      recordOf([wide, 'x']),
+      recordWordsOf([wide, 'x']),
       // @ts-expect-error TS2345 a list of strings is no list of Tokens
       exactParamsSentence(wides),
       // @ts-expect-error TS2345 a list of strings is no list of Tokens

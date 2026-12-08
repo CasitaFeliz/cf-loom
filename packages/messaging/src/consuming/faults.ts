@@ -2,7 +2,7 @@ import type { Command, Subscription } from '@cf-loom/contract';
 import {
   listedIssueLinesOf,
   logOf,
-  recordOf,
+  recordWordsOf,
   type Token,
   wordOf,
 } from '@cf-loom/contract/internal';
@@ -106,7 +106,7 @@ export function messageWordsOf({
   messageId,
   factId,
 }: Pick<About, 'name' | 'subject' | 'messageId' | 'factId'>): Token {
-  return recordOf([wordOf(name), wordOf(subject), wordOf(messageId), wordOf(factId)]);
+  return recordWordsOf([wordOf(name), wordOf(subject), wordOf(messageId), wordOf(factId)]);
 }
 
 /** What names a Message in a line: its words, then the attempt, the last one marked. */

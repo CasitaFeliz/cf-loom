@@ -62,7 +62,9 @@ export function tokenOf(text: string): string {
  * One item of several words, separated by spaces, `orderPlaced svc.event.OrderCreated.v1 o-1`:
  * each part is a Token or a literal, and a part that is itself a record reads as its words.
  */
-export function recordOf<const Words extends readonly string[]>(words: OneItemEach<Words>): Token {
+export function recordWordsOf<const Words extends readonly string[]>(
+  words: OneItemEach<Words>,
+): Token {
   return words.join(' ') as Token;
 }
 

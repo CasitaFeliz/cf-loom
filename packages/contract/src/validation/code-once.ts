@@ -1,4 +1,4 @@
-import { joinedOf, recordOf, type Token, wordOf } from '../lines/index.ts';
+import { joinedOf, recordWordsOf, type Token, wordOf } from '../lines/index.ts';
 import type { Place } from '../walker/index.ts';
 import {
   type Declarations,
@@ -51,8 +51,8 @@ function sourceOf(
     case 'none':
     case 'ambiguous':
       return root.kind === 'definitions'
-        ? recordOf(['the', 'Definitions', 'Package'])
-        : recordOf(['the', 'Contract']);
+        ? recordWordsOf(['the', 'Definitions', 'Package'])
+        : recordWordsOf(['the', 'Contract']);
   }
 }
 
@@ -68,7 +68,7 @@ function sourceNamedBy(origin: ImportedDefinitions): Token {
 }
 
 function standardSourceOf({ name }: ResolvedStandard): Token {
-  return recordOf(['the', wordOf(textOf(name)), 'Standard', 'Rejection']);
+  return recordWordsOf(['the', wordOf(textOf(name)), 'Standard', 'Rejection']);
 }
 
 /** The sources in the order met, each once, with how many declarations it gave: `the Contract twice`. */
@@ -88,6 +88,6 @@ function timesOf(source: Token, count: number): Token {
     return source;
   }
   return count === 2
-    ? recordOf([source, 'twice'])
-    : recordOf([source, wordOf(String(count)), 'times']);
+    ? recordWordsOf([source, 'twice'])
+    : recordWordsOf([source, wordOf(String(count)), 'times']);
 }
