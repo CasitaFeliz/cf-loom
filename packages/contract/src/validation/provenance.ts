@@ -163,12 +163,23 @@ function isFailure(found: DeclarationFailure | undefined): found is DeclarationF
   return found !== undefined;
 }
 
+/**
+ * What two packages that export one declaration are, in a sentence: `exported by both a@1.0.0 and
+ * b@1.0.0, and neither imports it from the other`, or `them` when it is a Provider's Elements.
+ */
+export function exportedByBothOf(
+  [first, second]: readonly [PackageIdentity, PackageIdentity],
+  pronoun: 'it' | 'them',
+): string {
+  const labels = joinedOf([packageLabelOf(first), packageLabelOf(second)], 'and');
+  return `exported by both ${labels}, and neither imports ${pronoun} from the other`;
+}
+
 function ambiguousFailureAt(
   at: Place,
-  [first, second]: readonly [ImportedDefinitions, ImportedDefinitions],
+  packages: readonly [ImportedDefinitions, ImportedDefinitions],
 ): DeclarationFailure {
-  const both = `exported by both ${joinedOf([packageLabelOf(first), packageLabelOf(second)], 'and')}`;
-  const message = `A declaration belongs to one Definitions Package: ${both}, and neither imports it from the other`;
+  const message = `A declaration belongs to one Definitions Package: ${exportedByBothOf(packages, 'it')}`;
   return failure(at, 'definitions-ambiguous', message);
 }
 

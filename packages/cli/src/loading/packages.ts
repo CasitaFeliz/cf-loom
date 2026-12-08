@@ -1,10 +1,9 @@
 import {
   definitionsPackageOf,
+  exportedByBothOf,
   type ImportedContractPackage,
   type ImportedDefinitions,
   identityLineOf,
-  joinedOf,
-  packageLabelOf,
   standardRejectionsSourceOf,
 } from '@cf-loom/contract/internal';
 import { contractPackagesOf } from './contract-packages.ts';
@@ -44,10 +43,8 @@ export function resolvePackages(
       return failed(`${none}: name the definitions a Definitions Package exports`);
     }
     case 'ambiguous': {
-      const [first, second] = provenance.packages;
-      const both = `exported by both ${joinedOf([packageLabelOf(first), packageLabelOf(second)], 'and')}`;
-      const neither = 'and neither imports it from the other: import it from one package';
-      return failed(`standardRejections is ${both}, ${neither}`);
+      const both = exportedByBothOf(provenance.packages, 'it');
+      return failed(`standardRejections is ${both}: import it from one package`);
     }
   }
 }

@@ -8,6 +8,7 @@ export { problemLineOf, readWith } from './problem.ts';
 export type { OriginPackage, Provenance, Reaching } from './provenance.ts';
 export {
   definitionsPackageOf,
+  exportedByBothOf,
   identityLineOf,
   noVersionLineOf,
   originPackageOf,

@@ -208,6 +208,7 @@ export type {
 } from '../validation/index.ts';
 export {
   definitionsPackageOf,
+  exportedByBothOf,
   exportNamesOf,
   failureLineOf,
   identityLineOf,

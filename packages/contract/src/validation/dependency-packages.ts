@@ -1,9 +1,14 @@
 import { isEndpoint, isProvidedElement, providerOf } from '../declarations/index.ts';
-import { joinedOf } from '../lines/index.ts';
 import type { Place } from '../walker/index.ts';
 import { type Declarations, isOwnProvided, listOf } from '../written/index.ts';
 import { type DeclarationFailure, failure } from './failures.ts';
-import { lackOf, originAmong, type Provenance, packageLabelOf } from './provenance.ts';
+import {
+  exportedByBothOf,
+  lackOf,
+  originAmong,
+  type Provenance,
+  packageLabelOf,
+} from './provenance.ts';
 import type { ImportedContractPackage } from './validate.ts';
 
 /**
@@ -95,9 +100,7 @@ function problemOf(
     case 'none':
       return `A Provider's Elements come from an installed Contract Package: no installed package exports ${provider}'s Elements`;
     case 'ambiguous': {
-      const [first, second] = provenance.packages;
-      const labels = joinedOf([packageLabelOf(first), packageLabelOf(second)], 'and');
-      const both = `exported by both ${labels}, and neither imports them from the other`;
+      const both = exportedByBothOf(provenance.packages, 'them');
       return `A Provider's Elements come from one Contract Package: ${provider}'s Elements are ${both}`;
     }
   }
