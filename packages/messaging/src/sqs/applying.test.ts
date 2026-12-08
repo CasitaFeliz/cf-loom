@@ -2,7 +2,7 @@
 import { byCodePoint, linesTextOf } from '@cf-loom/contract/internal';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { aHookThatThrows } from '../../../contract/test/foreign-values.ts';
-import { lineBreakPattern, lineBreaks } from '../../../contract/test/line-breaks.ts';
+import { lineBreakPattern, lineBreaks, quotedItemOf } from '../../../contract/test/line-breaks.ts';
 import {
   arrangeQueue,
   arrangeTopic,
@@ -1183,7 +1183,7 @@ describe('applyBrokerPlan', () => {
 
   test.for(lineBreaks)(
     'an account that is not 12 digits and limits keyed with %s are refused in one error, a line each, the break written escaped',
-    async ([, code, visible]) => {
+    async ([, code]) => {
       const character = String.fromCharCode(code);
       const orders = anOrders();
       const connecting = anAwsConnecting(moto.url, { account: '1234' });
@@ -1200,8 +1200,8 @@ describe('applyBrokerPlan', () => {
 
       expect(error.message.split(lineBreakPattern)).toEqual([
         "connecting.account '1234' is not a 12-digit AWS account id",
-        `limits.durableConsumerDefaults.max${visible}x is a key SqsBrokerLimits does not define`,
-        `limits.other${visible}key is a key SqsBrokerLimits does not define`,
+        `limits.durableConsumerDefaults.${quotedItemOf(`max${character}x`)} is a key SqsBrokerLimits does not define`,
+        `limits.${quotedItemOf(`other${character}key`)} is a key SqsBrokerLimits does not define`,
       ]);
     },
   );
