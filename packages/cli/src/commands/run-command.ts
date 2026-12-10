@@ -39,6 +39,34 @@ export function crashedExitOf(thrown: unknown): Exit {
   return toolingError(`cf-loom failed: ${oneLineOf(thrown, packageRoot)}`);
 }
 
+/** How the process that runs a command ended before it sent its end. */
+export type Ended =
+  | { readonly kind: 'status'; readonly status: number }
+  | { readonly kind: 'signal'; readonly signal: string }
+  | { readonly kind: 'unstartable'; readonly reason: string };
+
+/** What the project's code may have done to end a run, which its exit status alone does not tell apart. */
+const endingCauses =
+  'a file cf-loom loads, or one it imports, calls process.exit, throws or rejects where nothing catches it, or awaits what never settles';
+
+/** The tooling error of a run that ended before the command did. */
+export function endedExitOf(ended: Ended): Exit {
+  switch (ended.kind) {
+    case 'status':
+      return toolingError(
+        `The project's code ended the run with exit status ${ended.status}: ${endingCauses}`,
+      );
+    case 'signal':
+      return toolingError(
+        `The process that runs the project's code was stopped by ${ended.signal}`,
+      );
+    case 'unstartable':
+      return toolingError(
+        `The process that runs the project's code cannot be started: ${ended.reason}`,
+      );
+  }
+}
+
 /** Runs the command the arguments name where and when the CLI runs. */
 export async function runCommand(called: Called, run: Run): Promise<Exit> {
   const { positionals, out, force, prerelease, dryRun } = called;

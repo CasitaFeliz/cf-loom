@@ -13,9 +13,17 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { decodeSnapshot, publishedSnapshotOf, zodPeerRange } from '@cf-loom/contract/internal';
+import type { Node } from 'typescript/unstable/ast';
+import {
+  isIdentifier,
+  isImportDeclaration,
+  isPropertyAccessExpression,
+  isStringLiteral,
+} from 'typescript/unstable/ast/is';
+import { API } from 'typescript/unstable/sync';
 import { afterEach, describe, expect } from 'vitest';
 import { lineBreaks } from '../../contract/test/line-breaks.ts';
 import { canonicalTextOf } from '../test/canonical-text.ts';
@@ -1578,6 +1586,441 @@ describe('cf-loom generate: what the user’s code throws', () => {
     expect(ran.stderr).toBe(
       'src/contract/index.ts cannot be loaded: src/contract/index.ts:1: broken at src/contract/index.ts\n',
     );
+  });
+});
+
+/** The line of a run the project's code ended, with the exit status its process ended with. */
+function endedWith(status: number): string {
+  const causes =
+    'a file cf-loom loads, or one it imports, calls process.exit, throws or rejects where nothing catches it, or awaits what never settles';
+  return `The project's code ended the run with exit status ${status}: ${causes}`;
+}
+
+/** The line of a run whose process that runs the project's code a signal stopped. */
+function stoppedBy(signal: string): string {
+  return `The process that runs the project's code was stopped by ${signal}`;
+}
+
+/** How cf-loom ends a run with one line of exit 3: the line on stderr, and under `--json` the errors document on stdout. */
+function endedOn(line: string, output: 'lines' | 'json') {
+  const stdout = output === 'json' ? errorsDocument(line) : '';
+  return { status: 3, stdout, stderr: `${line}\n` };
+}
+
+/** The arguments of a command under the output given. */
+function argsOf(command: string, output: 'lines' | 'json'): string[] {
+  return output === 'json' ? [command, '--json'] : [command];
+}
+
+/** Code at a module's top level that writes, each in one way an author or a dependency can, or Node does about it. */
+const writers = {
+  'console.log': "console.log('from the project');",
+  'console.error': "console.error('from the project');",
+  'process.stdout.write': "process.stdout.write('from the project\\n');",
+  'process.stderr.write': "process.stderr.write('from the project\\n');",
+  'a write to fd 1': "process.getBuiltinModule('node:fs').writeSync(1, 'from the project\\n');",
+  'a write to fd 2': "process.getBuiltinModule('node:fs').writeSync(2, 'from the project\\n');",
+  'process.emitWarning': "process.emitWarning('careful');",
+  'a call Node warns is deprecated': 'Buffer(1);',
+} as const;
+
+/** Code at a module's top level that ends the run, each in one way the project's code can, with the line cf-loom ends it with. */
+const enders = {
+  'process.exit(0)': ['process.exit(0);', endedWith(0)],
+  'process.exit(1)': ['process.exit(1);', endedWith(1)],
+  'a timer that throws': [
+    "setTimeout(() => { throw 'late'; }, 0); await new Promise((resolve) => setTimeout(resolve, 20));",
+    endedWith(1),
+  ],
+  'a timer that rejects': [
+    "setTimeout(() => { Promise.reject(new Error('late')); }, 0); await new Promise((resolve) => setTimeout(resolve, 20));",
+    endedWith(1),
+  ],
+  'an await that never settles': ['await new Promise(() => {});', endedWith(13)],
+  'a signal to its own process': ["process.kill(process.pid, 'SIGTERM');", stoppedBy('SIGTERM')],
+  'process.abort': ['process.abort();', stoppedBy('SIGABRT')],
+} as const;
+
+type Writer = keyof typeof writers;
+type Ender = keyof typeof enders;
+
+/** A row of the exhaustive table: the writer, the ender or both at the Root's top level, the ender last. */
+type Doing = { readonly writer?: Writer; readonly ender?: Ender };
+
+const everyDoing: readonly Doing[] = [
+  ...Object.keys(writers).map((writer) => ({ writer: writer as Writer })),
+  ...Object.keys(enders).map((ender) => ({ ender: ender as Ender })),
+  ...Object.keys(writers).flatMap((writer) =>
+    Object.keys(enders).map((ender) => ({ writer: writer as Writer, ender: ender as Ender })),
+  ),
+];
+
+function codeOf({ writer, ender }: Doing): string {
+  const written = writer === undefined ? '' : `${writers[writer]}\n`;
+  const ended = ender === undefined ? '' : `${enders[ender][0]}\n`;
+  return `${written}${ended}`;
+}
+
+function nameOf({ writer, ender }: Doing): string {
+  if (ender === undefined) {
+    return `${writer}`;
+  }
+  return writer === undefined ? ender : `${writer}, then ${ender}`;
+}
+
+/** Puts code at the top level of a project's file, after what it holds. */
+function appended(project: string, path: string, code: string): void {
+  edit(project, path, (text) => `${text}${code}\n`);
+}
+
+/** A package under the project's node_modules whose entry is the code given, CommonJS or an ES module. */
+function aDependency(name: string, type: 'commonjs' | 'module', code: string): Files {
+  return {
+    [`node_modules/${name}/package.json`]: JSON.stringify({ name, type, main: 'index.js' }),
+    [`node_modules/${name}/index.js`]: code,
+  };
+}
+
+/** Where the project's code can sit: every file cf-loom loads, and what they import. */
+const sites = {
+  'cf-loom.config.ts': (project: string, code: string) =>
+    appended(project, 'cf-loom.config.ts', code),
+  'the Root': (project: string, code: string) => appended(project, 'src/contract/index.ts', code),
+  'a file the Root imports': (project: string, code: string) =>
+    appended(project, 'src/contract/ping.endpoint.ts', code),
+  'a file under src/contract/ the Root does not import': (project: string, code: string) =>
+    write(project, { 'src/contract/unlisted.ts': code }),
+  'a CommonJS dependency': (project: string, code: string) => {
+    write(project, aDependency('loud-cjs', 'commonjs', code));
+    appended(project, 'src/contract/index.ts', "import 'loud-cjs';");
+  },
+  'an ES dependency': (project: string, code: string) => {
+    write(project, aDependency('loud-esm', 'module', code));
+    appended(project, 'src/contract/index.ts', "import 'loud-esm';");
+  },
+} as const;
+
+/** What a site of the CLI's source does to the process: write one of cf-loom's streams, or end it. */
+type SiteKind = 'streams' | 'exits';
+
+/** What a node of the syntax does to the process: `process.stdout`, `process.stderr` and `console` write its streams, `process.exit` and `process.exitCode` end it, and an import from `node:process` does what the names it imports do. */
+function siteKindsOf(node: Node): SiteKind[] {
+  if (isIdentifier(node) && node.text === 'console') {
+    return ['streams'];
+  }
+  if (
+    isPropertyAccessExpression(node) &&
+    isIdentifier(node.expression) &&
+    node.expression.text === 'process'
+  ) {
+    return siteKindsOfNames(node.name.text);
+  }
+  if (
+    isImportDeclaration(node) &&
+    isStringLiteral(node.moduleSpecifier) &&
+    /^(node:)?process$/.test(node.moduleSpecifier.text)
+  ) {
+    return siteKindsOfNames(node.getSourceFile().text.slice(node.pos, node.end));
+  }
+  return [];
+}
+
+function siteKindsOfNames(text: string): SiteKind[] {
+  const kinds: SiteKind[] = [];
+  if (/\b(stdout|stderr)\b/.test(text)) {
+    kinds.push('streams');
+  }
+  if (/\b(exit|exitCode)\b/.test(text)) {
+    kinds.push('exits');
+  }
+  return kinds;
+}
+
+/** The files of the CLI's source, its tests left out, holding each kind of site, read from their syntax. */
+function processSitesOf(): Record<SiteKind, string[]> {
+  const api = new API({});
+  try {
+    const config = join(cliDir, 'tsconfig.build.json');
+    const program = api.updateSnapshot({ openProjects: [config] }).getProject(config)?.program;
+    const sites: Record<SiteKind, string[]> = { streams: [], exits: [] };
+    const sources = (program?.getSourceFileNames() ?? []).filter((path) =>
+      path.startsWith(join(cliDir, 'src')),
+    );
+    for (const path of sources) {
+      const file = program?.getSourceFile(path);
+      for (const kind of file === undefined ? [] : siteKindsIn(file)) {
+        sites[kind].push(relative(cliDir, path));
+      }
+    }
+    return { streams: sites.streams.sort(), exits: sites.exits.sort() };
+  } finally {
+    api.close();
+  }
+}
+
+function siteKindsIn(file: Node): Set<SiteKind> {
+  const kinds = new Set<SiteKind>();
+  const pending: Node[] = [file];
+  for (let node = pending.pop(); node !== undefined; node = pending.pop()) {
+    for (const kind of siteKindsOf(node)) {
+      kinds.add(kind);
+    }
+    node.forEachChild((child) => {
+      pending.push(child);
+    });
+  }
+  return kinds;
+}
+
+describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
+  test('every write to cf-loom’s streams is the CLI’s process’s, and every process.exit is bin.ts’s or the command process’s', () => {
+    const sites = processSitesOf();
+
+    expect(sites).toEqual({
+      streams: ['src/supervision/supervisor.ts'],
+      exits: ['src/bin.ts', 'src/supervision/command-run.ts'],
+    });
+  });
+
+  test('the table covers every writer and every ender, alone and each ender after each writer', () => {
+    const names = everyDoing.map(nameOf);
+
+    expect(new Set(names).size).toBe(names.length);
+    expect(names).toHaveLength(
+      Object.keys(writers).length * (Object.keys(enders).length + 1) + Object.keys(enders).length,
+    );
+  });
+
+  test.for(
+    everyDoing.flatMap((doing) =>
+      (['lines', 'json'] as const).map((output) => ({ name: nameOf(doing), doing, output })),
+    ),
+  )(
+    'a Root that does $name, under $output, prints only cf-loom’s lines',
+    async ({ doing, output }, { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      const args = argsOf('generate', output);
+      const clean = await cfLoomWith(project, lab.anNpmEnvironment(), ...args);
+      appended(project, 'src/contract/index.ts', codeOf(doing));
+
+      const ran = await cfLoomWith(project, lab.anNpmEnvironment(), ...args);
+
+      const expected = doing.ender === undefined ? clean : endedOn(enders[doing.ender][1], output);
+      expect(clean).toMatchObject({ status: 0, stderr: '' });
+      expect(ran).toEqual(expected);
+    },
+  );
+
+  test.for(Object.keys(sites) as (keyof typeof sites)[])(
+    'what %s writes is not printed, and what ends the run there is one line',
+    async (site, { lab }) => {
+      const writing = await aGeneratedProject(lab, aRoot());
+      const clean = await cfLoomWith(writing, lab.anNpmEnvironment(), 'generate');
+      sites[site](writing, writers['console.log']);
+      const ending = await aGeneratedProject(lab, aRoot());
+      sites[site](ending, `${writers['console.error']}\n${enders['process.exit(0)'][0]}`);
+
+      const written = await cfLoomWith(writing, lab.anNpmEnvironment(), 'generate');
+      const ended = await cfLoomWith(ending, lab.anNpmEnvironment(), 'generate');
+
+      expect(clean).toMatchObject({ status: 0, stderr: '' });
+      expect(written).toEqual(clean);
+      expect(ended).toEqual(endedOn(endedWith(0), 'lines'));
+    },
+  );
+
+  test.for([
+    ['generate', 'lines'],
+    ['generate', 'json'],
+    ['openapi', 'lines'],
+  ] as const)(
+    'a Root that writes on stdout and stderr leaves the lines of %s under %s alone',
+    async ([command, output], { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      const args = argsOf(command, output);
+      const clean = await cfLoomWith(project, lab.anNpmEnvironment(), ...args);
+      appended(project, 'src/contract/index.ts', Object.values(writers).join('\n'));
+
+      const ran = await cfLoomWith(project, lab.anNpmEnvironment(), ...args);
+
+      expect(clean).toMatchObject({ status: 0, stderr: '' });
+      expect(ran).toEqual(clean);
+    },
+  );
+
+  test('a Contract file that catches its own import of a module that throws a string writes nothing of Node’s', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    appended(project, 'src/contract/index.ts', "try { await import('thrown'); } catch {}");
+
+    const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+    expect(ran).toEqual(clean);
+  });
+
+  test('a Contract file that catches its own require() of an ES module that throws a string writes nothing of Node’s', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    const required =
+      "process.getBuiltinModule('node:module').createRequire(import.meta.url)('thrown');";
+    appended(project, 'src/contract/index.ts', `try { ${required} } catch {}`);
+
+    const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+    expect(ran).toEqual(clean);
+  });
+
+  test('a Root that only resolves a package that throws a string writes nothing of Node’s', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    appended(project, 'src/contract/index.ts', "import.meta.resolve('thrown');");
+
+    const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+    expect(ran).toEqual(clean);
+  });
+
+  test.for([0, 1])(
+    'a Root that calls process.exit(%i) ends the run in one line, exit 3',
+    async (status, { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      appended(project, 'src/contract/index.ts', `process.exit(${status});`);
+
+      const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+      const json = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate', '--json');
+
+      expect(ran).toEqual(endedOn(endedWith(status), 'lines'));
+      expect(json).toEqual(endedOn(endedWith(status), 'json'));
+    },
+  );
+
+  test.for([
+    ['throws', enders['a timer that throws'][0]],
+    ['rejects', enders['a timer that rejects'][0]],
+  ] as const)(
+    'a timer of the Root that %s while cf-loom runs ends the run in one line, exit 3',
+    async ([, timer], { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      appended(project, 'src/contract/index.ts', timer);
+
+      const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+      expect(ran).toEqual(endedOn(endedWith(1), 'lines'));
+    },
+  );
+
+  test('a Root that awaits what never settles ends the run in one line, exit 3', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    appended(project, 'src/contract/index.ts', 'await new Promise(() => {});');
+
+    const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+    expect(ran).toEqual(endedOn(endedWith(13), 'lines'));
+  });
+
+  test('a timer of the Root that throws ends verify with exit 3, never the 1 of a failed check', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    appended(project, 'src/contract/index.ts', enders['a timer that throws'][0]);
+
+    const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'verify');
+
+    expect(ran).toEqual(endedOn(endedWith(1), 'lines'));
+  });
+
+  test.for([
+    ['kills its own process', "process.kill(process.pid, 'SIGKILL');", 'SIGKILL'],
+    ['calls process.abort()', 'process.abort();', 'SIGABRT'],
+  ] as const)(
+    'a Root that %s ends the run in one line, exit 3',
+    async ([, code, signal], { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      appended(project, 'src/contract/index.ts', code);
+
+      const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+      expect(ran).toEqual(endedOn(stoppedBy(signal), 'lines'));
+    },
+  );
+
+  test('a Root that sends a message with process.send changes nothing cf-loom prints', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+    appended(project, 'src/contract/index.ts', "process.send?.({ kind: 'finding' });");
+
+    const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
+
+    expect(ran).toEqual(clean);
+  });
+
+  test('a Node option given before the bin reaches the project’s code', async ({ lab }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const heapLimit = "process.getBuiltinModule('node:v8').getHeapStatistics().heap_size_limit";
+    const record = `process.getBuiltinModule('node:fs').writeFileSync('heap-limit.txt', String(${heapLimit}));`;
+    appended(project, 'src/contract/index.ts', record);
+
+    const ran = spawnSync(process.execPath, ['--max-old-space-size=1234', bin, 'generate'], {
+      cwd: project,
+      encoding: 'utf8',
+    });
+
+    const limitInMebibytes = Number(read(project, 'heap-limit.txt')) / 2 ** 20;
+    expect(ran).toMatchObject({ status: 0, stderr: '' });
+    expect(limitInMebibytes).toBeGreaterThanOrEqual(1234);
+  });
+
+  test('a throw of the CLI’s own process is one cf-loom failed line, with what the command found under --json', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const { status: _status, ...found } = documentOf(cfLoom(project, 'generate', '--json'));
+    const preload = [
+      "if (/[\\\\/]bin\\.[jt]s$/.test(process.argv[1] ?? '')) {",
+      '  const indexOf = Buffer.prototype.indexOf;',
+      '  Buffer.prototype.indexOf = function (...args) {',
+      "    if (this[0] === 0x78 && this[1] === 0x20) throw new Error('boom in the supervisor');",
+      '    return indexOf.apply(this, args);',
+      '  };',
+      '}',
+      '',
+    ].join('\n');
+
+    const ran = cfLoomPreloading(project, preload, 'generate', '--json');
+
+    const [line] = ran.stderr.split('\n');
+    expect(line).toMatch(
+      /^cf-loom failed: src\/supervision\/frames\.ts:\d+: boom in the supervisor$/,
+    );
+    expect(ran.status).toBe(3);
+    expect(ran.stderr).toBe(`${line}\n`);
+    expect(documentOf(ran)).toEqual({ ...found, status: 3, errors: [line] });
+  });
+
+  test('a process that runs the project’s code which cannot be started is one line, exit 3', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    const missing = join(project, 'missing-node');
+    const preload = `process.execPath = ${JSON.stringify(missing)};\n`;
+
+    const ran = cfLoomPreloading(project, preload, 'generate');
+
+    const line = `The process that runs the project's code cannot be started: spawn ${missing} ENOENT`;
+    expect(ran).toEqual(endedOn(line, 'lines'));
   });
 });
 
@@ -3510,6 +3953,26 @@ const changedInEveryWay = {
 };
 
 describe.concurrent('cf-loom check', () => {
+  test.for([
+    ['throws', "setTimeout(() => { throw 'late'; }, 0);", 'lines'],
+    ['rejects', "setTimeout(() => { Promise.reject(new Error('late')); }, 0);", 'lines'],
+    ['throws, under --json,', "setTimeout(() => { throw 'late'; }, 0);", 'json'],
+  ] as const)(
+    'a timer of the Root that %s while check runs ends the run in one line, exit 3',
+    async ([, timer, output], { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      appended(project, 'src/contract/index.ts', timer);
+
+      const { ran } = await checkedAgainst(
+        lab,
+        { project, served: {} },
+        ...argsOf('check', output).slice(1),
+      );
+
+      expect(ran).toEqual(endedOn(endedWith(1), output));
+    },
+  );
+
   test('check fails when contract.snapshot.json is missing, before it reads the registry', async ({
     lab,
   }) => {
@@ -7395,14 +7858,58 @@ describe.concurrent('cf-loom publish', () => {
     },
   );
 
-  test('a publish killed while it builds has printed the lines of the Check', async ({ lab }) => {
+  test('a publish whose command process is killed while it builds has printed the lines of the Check, then one line', async ({
+    lab,
+  }) => {
     const project = await aGeneratedProject(lab, aRoot());
     withTsc(project, "process.kill(process.ppid, 'SIGKILL');");
 
     const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
 
+    const stderr = `${stoppedBy('SIGKILL')}\n`;
+    expect(ran).toEqual({ status: 3, stdout: `${neverPublished(registry)}\n`, stderr });
+    expect(putRequestsOf(registry)).toEqual([]);
+  });
+
+  test('a publish killed while it builds has printed the lines of the Check', async ({ lab }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+    withTsc(project, "process.kill(Number(process.env.CLI_PID), 'SIGKILL');");
+    write(project, { 'cli-pid.mjs': 'process.env.CLI_PID ??= String(process.pid);\n' });
+    const registry = await lab.aRegistry({});
+    const env = lab.anNpmEnvironment({ userConfig: loginTo(registry) });
+    const hook = pathToFileURL(join(project, 'cli-pid.mjs')).href;
+    const preloaded = Object.fromEntries([
+      ...Object.entries(env),
+      ['NODE_OPTIONS', `--import ${hook}`],
+    ]);
+
+    const ran = await cfLoomWith(project, preloaded, 'publish');
+
     expect(ran).toEqual({ status: null, stdout: `${neverPublished(registry)}\n`, stderr: '' });
     expect(putRequestsOf(registry)).toEqual([]);
+  });
+
+  test('publish --json keeps the Changes it found beside the line when the project’s code ends the run after the Check', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const served = servedAs('@org/definitions', publishedAs(project, '1.0.0'));
+    const source = aDefinitionsModule([aMoney]);
+    write(project, aBuiltDefinitions({}, { source, built: `process.exit(0);\n${source}` }));
+    await generateIn(lab, project);
+    const checked = await ranAgainst(lab, { project, served }, 'check', '--json');
+
+    const { ran } = await publishedAgainst(lab, { project, served }, '--json');
+
+    const line = endedWith(0);
+    const { format, status: _status, ...found } = documentOf(checked.ran);
+    const document = { format, status: 3, errors: [line], ...found, published: false };
+    expect(found['changes']).toHaveLength(1);
+    expect(ran).toEqual({
+      status: 3,
+      stdout: `${JSON.stringify(document)}\n`,
+      stderr: `${line}\n`,
+    });
   });
 
   test.skipIf(isRoot)(
