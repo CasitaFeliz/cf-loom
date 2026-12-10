@@ -29,7 +29,7 @@ describe('heldRequestOf', () => {
     expect(signal.aborted).toBe(true);
   });
 
-  test('a released Request and its signal are held by nothing once collected', async () => {
+  test('release leaves nothing holding the Request or its signal', async () => {
     const source = new AbortController();
     const refs = refsReleasedFrom(source.signal);
 

@@ -2,4 +2,4 @@
 "@cf-loom/contract": patch
 ---
 
-The TSDoc of `heldRequestOf` says that undici's `Request` follows its signal only while the `Request` is reachable before undici 8.12.4, not in every release: from 8.12.4, which Node bundles from 26.13.1, a signal follows its source for as long as the signal itself is reachable. `heldRequestOf` does what it did, so a Caller or a Handler that keeps only `request.signal` sees it abort on every Node release.
+A Handler's `request.signal`, and the Request a client call sends with its `signal`, still abort with their source after a garbage collection on every Node release; only an internal doc comment changes, to say that undici's `Request` before 8.12.4 needs this and later releases do it themselves.
