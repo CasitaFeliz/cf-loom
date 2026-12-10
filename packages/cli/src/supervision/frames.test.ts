@@ -124,7 +124,7 @@ function aRoundTrip(next: () => number, drawn: number) {
   return { isSame, covered };
 }
 
-describe('the frames the command’s process sends', () => {
+describe('the frames the command process sends', () => {
   test('every sequence of frames reads back as written, whatever chunks it arrives in', () => {
     const next = seededNext(657);
     const covered = new Set<string>();

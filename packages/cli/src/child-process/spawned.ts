@@ -1,14 +1,15 @@
 import { type ChildProcess, type SpawnOptions, spawn } from 'node:child_process';
-import { type Unrunnable, unrunnableOf } from './child-process.ts';
+import { type Failed, failed, type Unrunnable, unrunnableOf } from './child-process.ts';
 
-/** How a program started with `spawn` ended: the exit status it ended with, the signal that stopped it, or why it could not be started. */
+/** How a program started with `spawn` ended: the exit status it ended with, the line saying a signal stopped it, or why it could not be started. */
 export type SpawnedEnded =
   | { readonly kind: 'status'; readonly status: number }
-  | { readonly kind: 'signal'; readonly signal: string }
+  | Failed
   | Unrunnable;
 
-/** A program to start with `spawn`, with no shell. */
+/** A program to start with `spawn`, with no shell, and what its messages call it. */
 export type Spawning = {
+  readonly label: string;
   readonly file: string;
   readonly args: readonly string[];
   readonly options: SpawnOptions;
@@ -20,7 +21,7 @@ export type Spawning = {
  * before a status.
  */
 export function spawnedEndOf(
-  { file, args, options }: Spawning,
+  { label, file, args, options }: Spawning,
   watch: (child: ChildProcess) => void,
 ): Promise<SpawnedEnded> {
   let child: ChildProcess;
@@ -29,21 +30,21 @@ export function spawnedEndOf(
   } catch (e) {
     return Promise.resolve(unrunnableOf(e instanceof Error ? e : new Error(String(e))));
   }
-  const ended = endedOf(child);
+  const ended = endedOf(child, label);
   watch(child);
   return ended;
 }
 
-function endedOf(child: ChildProcess): Promise<SpawnedEnded> {
+function endedOf(child: ChildProcess, label: string): Promise<SpawnedEnded> {
   return new Promise((resolve, reject) => {
     child.on('error', (error) => resolve(unrunnableOf(error)));
     child.on('close', (status, signal) => {
       if (signal !== null) {
-        resolve({ kind: 'signal', signal });
+        resolve(failed(`${label} was stopped by ${signal}`));
       } else if (status !== null) {
         resolve({ kind: 'status', status });
       } else {
-        reject(new Error(`${child.spawnfile} closed with no status and no signal`));
+        reject(new Error(`${label} closed with no status and no signal`));
       }
     });
   });

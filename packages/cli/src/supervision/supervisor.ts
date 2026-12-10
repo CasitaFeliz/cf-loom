@@ -3,6 +3,7 @@ import { type Spawning, spawnedEndOf } from '../child-process/index.ts';
 import { commandProcessPath } from './command-process.ts';
 import type { End } from './ending.ts';
 import { frameReaderOf } from './frames.ts';
+import { commandProcessLabel } from './label.ts';
 import { type Streams, statusAfterWriting, type Writer, writerTo } from './writing.ts';
 
 /** What the CLI's process received from the command process: nothing final yet, its end, or the throw of reading its frames. */
@@ -27,6 +28,7 @@ export async function supervisedStatusOf(args: readonly string[]): Promise<numbe
 async function endOf(args: readonly string[], streams: Streams, found: Buffer[]): Promise<End> {
   let receivedSoFar = (): Received => ({ kind: 'reading' });
   const spawning: Spawning = {
+    label: commandProcessLabel,
     file: process.execPath,
     args: [...process.execArgv, commandProcessPath, ...args],
     options: { stdio: ['ignore', 'ignore', 'ignore', 'pipe'] },

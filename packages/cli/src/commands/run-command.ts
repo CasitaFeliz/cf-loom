@@ -44,21 +44,17 @@ export function crashedExitOf(thrown: unknown): Exit {
 const endingCauses =
   'a file cf-loom loads, or one it imports, calls process.exit, throws or rejects where nothing catches it, or awaits what never settles';
 
-/** The tooling error of a run whose command process ended before the command did. */
-export function endedExitOf(ended: SpawnedEnded): Exit {
+/** The tooling error of a run whose command process, which the label names, ended before the command did. */
+export function endedExitOf(ended: SpawnedEnded, label: string): Exit {
   switch (ended.kind) {
     case 'status':
       return toolingError(
         `The project's code ended the run with exit status ${ended.status}: ${endingCauses}`,
       );
-    case 'signal':
-      return toolingError(
-        `The process that runs the project's code was stopped by ${ended.signal}`,
-      );
+    case 'failed':
+      return toolingError(ended.message);
     case 'unrunnable':
-      return toolingError(
-        `The process that runs the project's code cannot be run: ${ended.reason}`,
-      );
+      return toolingError(`${label} cannot be run: ${ended.reason}`);
   }
 }
 

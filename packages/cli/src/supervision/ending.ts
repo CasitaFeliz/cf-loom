@@ -13,6 +13,7 @@ import {
   textOf,
 } from '../commands/index.ts';
 import type { Frame } from './frames.ts';
+import { commandProcessLabel } from './label.ts';
 
 /** The frame that ends a run: its status and the text of each stream. */
 export type End = Extract<Frame, { kind: 'end' }>;
@@ -30,7 +31,7 @@ export function endedEndOf(
   found: readonly Buffer[],
   ended: SpawnedEnded,
 ): End {
-  return joinedEndOf(args, found, endedExitOf(ended));
+  return joinedEndOf(args, found, endedExitOf(ended, commandProcessLabel));
 }
 
 /** The end the CLI's process writes for a throw of its own, joined with the findings it kept. */

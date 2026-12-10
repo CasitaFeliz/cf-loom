@@ -25,7 +25,7 @@ import {
   isStringLiteral,
 } from 'typescript/unstable/ast/is';
 import { API } from 'typescript/unstable/sync';
-import { afterEach, describe, expect, onTestFinished } from 'vitest';
+import { afterEach, describe, expect } from 'vitest';
 import { lineBreaks } from '../../contract/test/line-breaks.ts';
 import { canonicalTextOf } from '../test/canonical-text.ts';
 import { bin, cfLoomWith } from '../test/cf-loom-run.ts';
@@ -1597,12 +1597,16 @@ function endedWith(status: number): string {
   return `The project's code ended the run with exit status ${status}: ${causes}`;
 }
 
-/** The pid the project's code wrote to `command-pid.txt`, once it has. */
+/** The pid the project's code wrote to `command-pid.txt`, once the file holds a whole one. */
 async function recordedPidIn(project: string): Promise<number> {
-  while (!existsSync(join(project, 'command-pid.txt'))) {
+  for (;;) {
+    const path = join(project, 'command-pid.txt');
+    const pid = existsSync(path) ? Number(readFileSync(path, 'utf8')) : 0;
+    if (Number.isSafeInteger(pid) && pid > 0) {
+      return pid;
+    }
     await delay(10);
   }
-  return Number(read(project, 'command-pid.txt'));
 }
 
 function isAlive(pid: number): boolean {
@@ -1989,7 +1993,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
 
   test.for(['SIGTERM', 'SIGKILL'] as const)(
     'a CLI whose own process alone is stopped by %s while the project’s code awaits ends by it, and its command process ends too',
-    async (signal, { lab }) => {
+    async (signal, { lab, onTestFinished }) => {
       const project = await aGeneratedProject(lab, aRoot());
       const recordPid = `process.getBuiltinModule('node:fs').writeFileSync('command-pid.txt', String(process.pid));`;
       appended(
@@ -2001,6 +2005,9 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
         cwd: project,
         env: lab.anNpmEnvironment(),
         stdio: 'ignore',
+      });
+      onTestFinished(() => {
+        cli.kill('SIGKILL');
       });
       const exited = new Promise<NodeJS.Signals | null>((resolve) => {
         cli.on('exit', (_status, by) => resolve(by));
