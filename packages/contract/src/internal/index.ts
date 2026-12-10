@@ -110,7 +110,17 @@ export {
   writtenPartOf,
   writtenShapeOf,
 } from '../issues/index.ts';
-export { joinedOf, linesTextOf, logOf, unbrokenLineOf } from '../lines/index.ts';
+export type { Token } from '../lines/index.ts';
+export {
+  dottedPathOf,
+  joinedOf,
+  linesTextOf,
+  logOf,
+  recordWordsOf,
+  tokenOf,
+  unbrokenLineOf,
+  wordOf,
+} from '../lines/index.ts';
 export type { Reading, ReadingSource } from '../reading/index.ts';
 export { readingOf } from '../reading/index.ts';
 export type {
@@ -198,6 +208,7 @@ export type {
 } from '../validation/index.ts';
 export {
   definitionsPackageOf,
+  exportedByBothOf,
   exportNamesOf,
   failureLineOf,
   identityLineOf,
@@ -248,7 +259,6 @@ export {
   siteTextOf,
   snapshotPathOf,
   stepListOf,
-  tokenOf,
   walkSchemas,
 } from '../walker/index.ts';
 export type {
@@ -367,6 +377,7 @@ export {
   isPlainObject,
   isSameRejection,
   issueLineOf,
+  kindWordsOf,
   listedIssueLinesOf,
   messageIdentityOf,
   methodAndPathOf,
@@ -386,5 +397,6 @@ export {
   subscriptionsOf,
   successParts,
   successShapeOf,
+  textOf,
   writtenTextOf,
 } from '../written/index.ts';

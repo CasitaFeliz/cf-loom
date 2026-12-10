@@ -343,12 +343,12 @@ describe('failure lines: steps and written values', () => {
     expect(steps).toEqual([['success', 'body', 'fields', 'v']]);
   });
 
-  test('a path that breaks the grammar is echoed quoted, so its spaces show', () => {
+  test('a path that breaks the grammar is echoed quoted, and so is its Endpoint’s identity', () => {
     const odd = oneAnEndpoint('odd', 'GET /odd', { path: 'orders/x ' });
 
     expect(linesOf(serviceOf(odd))).toEqual([
-      'endpoints.GET /orders/x  (odd) path canonical-path: A path starts with /: "orders/x "',
-      'endpoints.GET /orders/x  (odd) path canonical-path: A path segment is lower-case letters, digits and dashes: "x "',
+      'endpoints."GET /orders/x " (odd) path canonical-path: A path starts with /: "orders/x "',
+      'endpoints."GET /orders/x " (odd) path canonical-path: A path segment is lower-case letters, digits and dashes: "x "',
     ]);
   });
 

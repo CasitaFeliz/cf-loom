@@ -1,5 +1,11 @@
 import type { Command, Subscription } from '@cf-loom/contract';
-import { listedIssueLinesOf, logOf } from '@cf-loom/contract/internal';
+import {
+  listedIssueLinesOf,
+  logOf,
+  recordWordsOf,
+  type Token,
+  wordOf,
+} from '@cf-loom/contract/internal';
 import type { Issue } from '@cf-loom/handlers';
 import {
   failureCauseOf,
@@ -93,9 +99,19 @@ function causeOf(fault: ConsumedFault): unknown {
   }
 }
 
-/** What names a Message in a line: the declaration handling it, its subject, broker message id, Fact id and attempt, the last one marked. */
+/** A Message as a line names it: its declaration's name, subject, Broker message id and Fact id, each one word. */
+export function messageWordsOf({
+  name,
+  subject,
+  messageId,
+  factId,
+}: Pick<About, 'name' | 'subject' | 'messageId' | 'factId'>): Token {
+  return recordWordsOf([wordOf(name), wordOf(subject), wordOf(messageId), wordOf(factId)]);
+}
+
+/** What names a Message in a line: its words, then the attempt, the last one marked. */
 function sourceOf(about: About): string {
-  const { name, subject, messageId, factId, deliveryCount, lastAttempt } = about;
+  const { deliveryCount, lastAttempt } = about;
   const attempt = lastAttempt ? `attempt ${deliveryCount}, the last` : `attempt ${deliveryCount}`;
-  return `${name} ${subject} ${messageId} ${factId} ${attempt}`;
+  return `${messageWordsOf(about)} ${attempt}`;
 }

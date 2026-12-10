@@ -5,6 +5,6 @@ export { durableConsumerOf, leftPending } from './details.ts';
 export type { ConsumedHandlers } from './durable-consumers.ts';
 export { durableConsumersOf } from './durable-consumers.ts';
 export type { ConsumedFault, ServiceFaultHook } from './faults.ts';
-export { consumedFaultLinesOf, reportOf } from './faults.ts';
+export { consumedFaultLinesOf, messageWordsOf, reportOf } from './faults.ts';
 export type { BrokerTrouble, BrokerTroubleHook, TroubleTell } from './trouble.ts';
 export { troubledOf, troubleTellOf } from './trouble.ts';
