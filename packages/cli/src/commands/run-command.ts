@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { brokerPrefixRule, isBrokerPrefix } from '@cf-loom/contract/internal';
 import { isAsyncApiBroker } from '../asyncapi/index.ts';
+import type { SpawnedEnded } from '../child-process/index.ts';
 import { isRootKind, oneLineOf } from '../loading/index.ts';
 import { asyncApiCommand } from './asyncapi.ts';
 import { brokerPlanCommand } from './broker-plan.ts';
@@ -37,6 +38,24 @@ export type Called = {
 /** A throw, which is a bug of cf-loom, as the tooling error that says so. */
 export function crashedExitOf(thrown: unknown): Exit {
   return toolingError(`cf-loom failed: ${oneLineOf(thrown, packageRoot)}`);
+}
+
+/** What the project's code may have done to end a run, which its exit status alone does not tell apart. */
+const endingCauses =
+  'a file cf-loom loads, or one it imports, calls process.exit, throws or rejects where nothing catches it, or awaits what never settles';
+
+/** The tooling error of a run whose command process, which the label names, ended before the command did. */
+export function endedExitOf(ended: SpawnedEnded, label: string): Exit {
+  switch (ended.kind) {
+    case 'status':
+      return toolingError(
+        `The project's code ended the run with exit status ${ended.status}: ${endingCauses}`,
+      );
+    case 'failed':
+      return toolingError(ended.message);
+    case 'unrunnable':
+      return toolingError(`${label} cannot be run: ${ended.reason}`);
+  }
 }
 
 /** Runs the command the arguments name where and when the CLI runs. */

@@ -18,8 +18,8 @@ export type Exit = {
 
 /**
  * A process a test started, owned from its creation: when its owner ends, it is killed with SIGKILL if still running.
- * A killed process is assumed to have no children of its own, which SIGKILL would leave running. It keeps the end of
- * its stdout and stderr.
+ * A killed process is assumed to leave no child running: the CLI's command process, which runs the project's code, ends
+ * once the CLI's process has, unless that code loops synchronously. It keeps the end of its stdout and stderr.
  */
 export type TestProcess = {
   readonly child: ChildProcess;
