@@ -1,0 +1,5 @@
+---
+"@cf-loom/cli": major
+---
+
+The CLI runs the project's code, `cf-loom.config.ts`, the Contract's files and every file they import, in a process of its own, and prints nothing that code, or Node about it, writes there: a `console.log` in a Contract file, a warning, Node's source arrow for a caught throw or an uncaught error's stack trace no longer reaches cf-loom's stdout or stderr, nor its `--json` document. A run the project's code ends, by `process.exit` (0 included), a throw or rejection nothing catches, an await that never settles or a signal, is now one line, exit 3, with `--json`'s errors document holding what the command found before: `The project's code ended the run with exit status <n>: …`, `The process that runs the project's code was stopped by <signal>`, or `The process that runs the project's code cannot be started: <reason>`. A Root that called `process.exit(0)` used to end the run with exit 0 having done nothing. Node options given to the CLI, in `NODE_OPTIONS` or before its file on Node's command line, reach that process too.
