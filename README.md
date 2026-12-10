@@ -87,7 +87,7 @@ A Service, an Application and a Definitions Package are each a package of their 
 - `"type": "module"`: every `cf-loom` command but `--help`, `help` and `--version` exits 3 without it, since the CLI loads the Contract's files and `cf-loom.config.ts` as ES modules (see [Where Contracts live](ARCHITECTURE.md#where-contracts-live));
 - a `name`, usually scoped, such as `@org/orders-service`: the Contract of a Service or an Application is named after it without the scope, and that name must be kebab-case of at most 64 characters, and its Contract Package is `@org/contract-orders-service`.
 
-cf-loom's packages run on a Node in `^24.16.0 || ^26.13.0`, the releases its tests run on, as their `engines` declare (npm warns when another Node installs them, and refuses under `engine-strict`); whether a Service declares `engines` is its own choice.
+cf-loom's packages run on a Node in `^24.16.0 || ^26.15.0`, a caret at each release its tests run on ([Tested releases](ARCHITECTURE.md#tested-releases)), as their `engines` declare (npm warns when another Node installs them, and refuses under `engine-strict`); whether a Service declares `engines` is its own choice.
 
 `zod` and `@cf-loom/contract` are peers of every cf-loom package, and so is each cf-loom package another one uses, so install every one of these that applies:
 
