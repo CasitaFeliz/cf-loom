@@ -33,7 +33,7 @@ A range cf-loom promises for an outside tool (npm, Node, TypeScript) is the rele
 
 | Tool | Tested releases | Declared in | Quoted in |
 | --- | --- | --- | --- |
-| Node | the `node` list of every leg of [`.github/workflows/ci.yml`](.github/workflows/ci.yml), each class of legs running on each release; `.node-version`, the Node the repository develops, builds and releases with, is one of them | `engines.node` of every package | [README.md](README.md#set-up) |
+| Node | the `node` list of every leg of [`.github/workflows/ci.yml`](.github/workflows/ci.yml), each run of legs (the legs of one job whose matrices differ only by `node` and `shard`) running on each release; `.node-version`, the Node the repository develops, builds and releases with, is one of them | `engines.node` of every package | [README.md](README.md#set-up) |
 | npm | the `npm` list of the `cli-npm` job | `engines.npm` of `@cf-loom/cli` | [the CLI README](packages/cli/README.md#configuration) |
 | TypeScript | the catalog's `typescript`, one exact release | nowhere: no package reads it | [README.md](README.md#set-up) |
 
