@@ -173,7 +173,7 @@ describe('the frames the command’s process sends', () => {
 
     const reading = () => reader(Buffer.from(header));
 
-    expect(reading).toThrow('the process that runs the command sent bytes no frame begins with');
+    expect(reading).toThrow('the command process sent bytes no frame begins with');
   });
 
   test('a frame cut short is never read', () => {
@@ -291,13 +291,13 @@ describe('what the frame reader keeps of the frames it read', () => {
     expect(reader).toBeTypeOf('function');
   });
 
-  test('a kept Finding holds its own bytes, not the chunk it arrived in', () => {
+  test('a kept finding holds its own bytes, not the chunk it arrived in', () => {
     const count = 40_000;
     const kept: Buffer[] = [];
 
     const { retained } = retainedAfterReading(count, (frame) => {
       if (frame.kind === 'finding') {
-        kept.push(Buffer.from(frame.finding));
+        kept.push(frame.finding);
       }
     });
 

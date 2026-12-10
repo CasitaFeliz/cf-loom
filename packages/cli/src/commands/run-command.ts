@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { brokerPrefixRule, isBrokerPrefix } from '@cf-loom/contract/internal';
 import { isAsyncApiBroker } from '../asyncapi/index.ts';
+import type { SpawnedEnded } from '../child-process/index.ts';
 import { isRootKind, oneLineOf } from '../loading/index.ts';
 import { asyncApiCommand } from './asyncapi.ts';
 import { brokerPlanCommand } from './broker-plan.ts';
@@ -39,18 +40,12 @@ export function crashedExitOf(thrown: unknown): Exit {
   return toolingError(`cf-loom failed: ${oneLineOf(thrown, packageRoot)}`);
 }
 
-/** How the process that runs a command ended before it sent its end. */
-export type Ended =
-  | { readonly kind: 'status'; readonly status: number }
-  | { readonly kind: 'signal'; readonly signal: string }
-  | { readonly kind: 'unstartable'; readonly reason: string };
-
 /** What the project's code may have done to end a run, which its exit status alone does not tell apart. */
 const endingCauses =
   'a file cf-loom loads, or one it imports, calls process.exit, throws or rejects where nothing catches it, or awaits what never settles';
 
-/** The tooling error of a run that ended before the command did. */
-export function endedExitOf(ended: Ended): Exit {
+/** The tooling error of a run whose command process ended before the command did. */
+export function endedExitOf(ended: SpawnedEnded): Exit {
   switch (ended.kind) {
     case 'status':
       return toolingError(
@@ -60,9 +55,9 @@ export function endedExitOf(ended: Ended): Exit {
       return toolingError(
         `The process that runs the project's code was stopped by ${ended.signal}`,
       );
-    case 'unstartable':
+    case 'unrunnable':
       return toolingError(
-        `The process that runs the project's code cannot be started: ${ended.reason}`,
+        `The process that runs the project's code cannot be run: ${ended.reason}`,
       );
   }
 }

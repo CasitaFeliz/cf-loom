@@ -29,8 +29,11 @@ export type ChildRan =
     }
   | Failed;
 
+/** A program that could not be started, and why, in one line without control characters. */
+export type Unrunnable = { readonly kind: 'unrunnable'; readonly reason: string };
+
 /** How a program ended: it ran, or it could not be started. */
-export type ChildEnded = ChildRan | { readonly kind: 'unrunnable'; readonly reason: string };
+export type ChildEnded = ChildRan | Unrunnable;
 
 /**
  * Runs a program with no shell and says how it ended: a limit it passed, a signal that stopped it
@@ -74,6 +77,11 @@ function endedByError(label: string, thrown: unknown): ChildEnded {
   if (typeof signal === 'string') {
     return failed(`${label} was stopped by ${signal}`);
   }
+  return unrunnableOf(error);
+}
+
+/** Why a program could not be started, from the error its start threw or emitted. */
+export function unrunnableOf(error: Error): Unrunnable {
   return { kind: 'unrunnable', reason: lineOf(error.message) };
 }
 

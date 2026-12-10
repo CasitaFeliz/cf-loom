@@ -1,5 +1,5 @@
 /**
- * A frame the command's process sends the CLI's process: a Finding's stdout text and its bytes,
+ * A frame the command process sends the CLI's process: a finding's stdout text and its bytes,
  * kept unread unless the run ends early, or the end's status and the text of each stream.
  */
 export type Frame =
@@ -33,7 +33,7 @@ const layouts: { readonly [Kind in Frame['kind']]: Layout<Kind> } = {
 
 const kinds = Object.keys(layouts) as readonly Frame['kind'][];
 const lineFeed = 0x0a;
-const malformed = 'the process that runs the command sent bytes no frame begins with';
+const malformed = 'the command process sent bytes no frame begins with';
 
 /** The bytes of a frame, its header line first. */
 export function bytesOf(frame: Frame): Buffer[] {
@@ -53,7 +53,9 @@ type Read =
 
 /**
  * A reader of the frames in a stream of bytes, called with each chunk as it arrives, which holds a
- * frame's chunks until its last byte and joins them once; it throws on bytes no frame begins with.
+ * frame's chunks until its last byte and joins them once; it hands out a finding's bytes, which the
+ * CLI keeps, as a copy that holds no chunk, and the other bodies as views of it; it throws on bytes
+ * no frame begins with.
  */
 export function frameReaderOf(onFrame: (frame: Frame) => void): (chunk: Buffer) => void {
   let held: Buffer[] = [];
@@ -70,13 +72,17 @@ export function frameReaderOf(onFrame: (frame: Frame) => void): (chunk: Buffer) 
         needed = read.needed;
         return;
       }
-      onFrame(read.frame);
+      onFrame(withFindingCopied(read.frame));
       const rest = bytes.subarray(read.length);
       held = rest.length === 0 ? [] : [rest];
       size = rest.length;
       needed = 1;
     }
   };
+}
+
+function withFindingCopied(frame: Frame): Frame {
+  return frame.kind === 'finding' ? { ...frame, finding: Buffer.from(frame.finding) } : frame;
 }
 
 function readOf(bytes: Buffer): Read {

@@ -5,5 +5,5 @@ export type { Output } from './output.ts';
 export { printedExitOf, reportedExitOf } from './output.ts';
 export { textOf } from './printing.ts';
 export type { Finding } from './run.ts';
-export type { Called, Ended } from './run-command.ts';
+export type { Called } from './run-command.ts';
 export { crashedExitOf, endedExitOf, runCommand } from './run-command.ts';

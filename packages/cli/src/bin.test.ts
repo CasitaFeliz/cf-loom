@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -14,6 +14,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { decodeSnapshot, publishedSnapshotOf, zodPeerRange } from '@cf-loom/contract/internal';
 import type { Node } from 'typescript/unstable/ast';
@@ -24,7 +25,7 @@ import {
   isStringLiteral,
 } from 'typescript/unstable/ast/is';
 import { API } from 'typescript/unstable/sync';
-import { afterEach, describe, expect } from 'vitest';
+import { afterEach, describe, expect, onTestFinished } from 'vitest';
 import { lineBreaks } from '../../contract/test/line-breaks.ts';
 import { canonicalTextOf } from '../test/canonical-text.ts';
 import { bin, cfLoomWith } from '../test/cf-loom-run.ts';
@@ -1596,6 +1597,37 @@ function endedWith(status: number): string {
   return `The project's code ended the run with exit status ${status}: ${causes}`;
 }
 
+/** The pid the project's code wrote to `command-pid.txt`, once it has. */
+async function recordedPidIn(project: string): Promise<number> {
+  while (!existsSync(join(project, 'command-pid.txt'))) {
+    await delay(10);
+  }
+  return Number(read(project, 'command-pid.txt'));
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Resolves once the process is gone; only the test's hang bound limits the wait. */
+async function untilGone(pid: number): Promise<void> {
+  while (isAlive(pid)) {
+    await delay(10);
+  }
+}
+
+/** Kills a process this test made, if it is still alive. */
+function stopped(pid: number): void {
+  if (isAlive(pid)) {
+    process.kill(pid, 'SIGKILL');
+  }
+}
+
 /** The line of a run whose process that runs the project's code a signal stopped. */
 function stoppedBy(signal: string): string {
   return `The process that runs the project's code was stopped by ${signal}`;
@@ -1955,6 +1987,35 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
     },
   );
 
+  test.for(['SIGTERM', 'SIGKILL'] as const)(
+    'a CLI whose own process alone is stopped by %s while the project’s code awaits ends by it, and its command process ends too',
+    async (signal, { lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      const recordPid = `process.getBuiltinModule('node:fs').writeFileSync('command-pid.txt', String(process.pid));`;
+      appended(
+        project,
+        'src/contract/index.ts',
+        `${recordPid}\nawait new Promise(() => setInterval(() => {}, 1000));`,
+      );
+      const cli = spawn(process.execPath, [bin, 'generate'], {
+        cwd: project,
+        env: lab.anNpmEnvironment(),
+        stdio: 'ignore',
+      });
+      const exited = new Promise<NodeJS.Signals | null>((resolve) => {
+        cli.on('exit', (_status, by) => resolve(by));
+      });
+      const commandPid = await recordedPidIn(project);
+      onTestFinished(() => stopped(commandPid));
+
+      cli.kill(signal);
+
+      expect(await exited).toBe(signal);
+      await untilGone(commandPid);
+      expect(isAlive(commandPid)).toBe(false);
+    },
+  );
+
   test('a Root that sends a message with process.send changes nothing cf-loom prints', async ({
     lab,
   }) => {
@@ -1973,14 +2034,18 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
     const record = `process.getBuiltinModule('node:fs').writeFileSync('heap-limit.txt', String(${heapLimit}));`;
     appended(project, 'src/contract/index.ts', record);
 
-    const ran = spawnSync(process.execPath, ['--max-old-space-size=1234', bin, 'generate'], {
+    const option = '--max-old-space-size=1234';
+
+    const ran = spawnSync(process.execPath, [option, bin, 'generate'], {
       cwd: project,
       encoding: 'utf8',
     });
 
-    const limitInMebibytes = Number(read(project, 'heap-limit.txt')) / 2 ** 20;
+    const underOption = spawnSync(process.execPath, [option, '-p', heapLimit], {
+      encoding: 'utf8',
+    });
     expect(ran).toMatchObject({ status: 0, stderr: '' });
-    expect(limitInMebibytes).toBeGreaterThanOrEqual(1234);
+    expect(read(project, 'heap-limit.txt')).toBe(underOption.stdout.trim());
   });
 
   test('a throw of the CLI’s own process is one cf-loom failed line, with what the command found under --json', async ({
@@ -2010,17 +2075,35 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
     expect(documentOf(ran)).toEqual({ ...found, status: 3, errors: [line] });
   });
 
-  test('a process that runs the project’s code which cannot be started is one line, exit 3', async ({
+  test('a process that runs the project’s code which cannot be run is one line without the control characters of its reason, exit 3', async ({
     lab,
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
-    const missing = join(project, 'missing-node');
+    const missing = join(project, 'missing-\u001b[31mnode\u001b[0m\u0001');
     const preload = `process.execPath = ${JSON.stringify(missing)};\n`;
 
     const ran = cfLoomPreloading(project, preload, 'generate');
 
-    const line = `The process that runs the project's code cannot be started: spawn ${missing} ENOENT`;
+    const shown = join(project, 'missing-node');
+    const line = `The process that runs the project's code cannot be run: spawn ${shown} ENOENT`;
     expect(ran).toEqual(endedOn(line, 'lines'));
+  });
+
+  test('a process that runs the project’s code which Node’s permission model does not let cf-loom start is one line, exit 3', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aRoot());
+
+    const ran = spawnSync(
+      process.execPath,
+      ['--permission', '--allow-fs-read=*', bin, 'verify', '--json'],
+      { cwd: project, encoding: 'utf8' },
+    );
+
+    const reason =
+      'Access to this API has been restricted. Use --allow-child-process to manage permissions.';
+    const line = `The process that runs the project's code cannot be run: ${reason}`;
+    expect(ran).toMatchObject(endedOn(line, 'json'));
   });
 });
 
