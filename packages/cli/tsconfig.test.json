@@ -6,7 +6,13 @@
     "types": ["node"]
   },
   "extends": "../../tsconfig.base.json",
-  "include": ["src", "test", "../contract/test/line-breaks.ts"],
+  "include": [
+    "src",
+    "test",
+    "../contract/test/growth.ts",
+    "../contract/test/line-breaks.ts",
+    "../contract/test/random-schemas.ts"
+  ],
   "references": [
     {
       "path": "../contract/tsconfig.build.json"
