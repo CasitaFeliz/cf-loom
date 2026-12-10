@@ -8,7 +8,7 @@ import { growthHeapMegabytes } from '../packages/contract/vitest.growth.config.t
 import { heavyHeapMegabytes } from '../packages/contract/vitest.heavy.config.ts';
 import { runForOutput } from '../packages/messaging/test/test-process.ts';
 import { lightHeapMegabytes } from '../vitest.config.ts';
-import { commandsIn, type Leg, legsByClass, legsOfCi } from './ci-legs.ts';
+import { commandsIn, type Leg, legsByClass, legsMatchingBut, legsOfCi } from './ci-legs.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -162,18 +162,6 @@ function strangersInProjects(
   return problems;
 }
 
-/** The legs of one run together: those of the same job whose matrices match but for the `shard`, which splits a run among legs. */
-function legsByRun(legs: readonly Leg[]): Map<string, Leg[]> {
-  const groups = new Map<string, Leg[]>();
-  for (const leg of legs) {
-    const matrix = Object.entries(leg.matrix).filter(([key]) => key !== 'shard');
-    const key =
-      matrix.length === 0 ? leg.job : `${leg.job} ${JSON.stringify(Object.fromEntries(matrix))}`;
-    groups.set(key, [...(groups.get(key) ?? []), leg]);
-  }
-  return groups;
-}
-
 /** What is wrong with the legs of one run: a leg that runs no Vitest, or shards that are not 1/n to n/n, or not alone and unsharded. */
 function legProblems(key: string, group: readonly Leg[]): string[] {
   const shards = group.map(
@@ -217,7 +205,7 @@ function classesOfCi(workflow: string): ClassesOfCi {
   const problems: string[] = [];
   const filtersOfClasses: ClassesOfCi['filtersOfClasses'] = [];
   const legs = legsOfCi(workflow);
-  for (const [key, run] of legsByRun(legs)) {
+  for (const [key, run] of legsMatchingBut(legs, ['shard'])) {
     for (const problem of legProblems(key, run)) {
       problems.push(problem);
     }
@@ -453,7 +441,7 @@ describe("the classes of CI's legs", () => {
     const reading = () => classesOfCi(workflow);
 
     expect(reading).toThrow(
-      'The job light runs Vitest with no matrix, which this test does not read.',
+      'The job light runs Vitest with no matrix, which this reader does not read.',
     );
   });
 });

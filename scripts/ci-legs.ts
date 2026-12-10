@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { parse } from 'yaml';
 
 /** A `vitest run` as a step writes it: through `pnpm vitest`, or through `node` on Vitest's own file, as `cli-npm` does to keep pnpm's Node folder off its `PATH`. */
@@ -10,15 +11,18 @@ export type Command = { readonly filters: readonly string[]; readonly shard: str
 function optionOf(
   command: string,
   option: string,
-  matrix: Readonly<Record<string, string>>,
+  matrix: Readonly<Record<string, unknown>>,
 ): string | undefined {
   const found = command.match(new RegExp(`--${option}[= ]\\s*(?:'([^']*)'|"([^"]*)"|(\\S+))`));
   const value = found?.[1] ?? found?.[2] ?? found?.[3];
-  return value?.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, key) => matrix[key] ?? '');
+  return value?.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, key) => String(matrix[key] ?? ''));
 }
 
 /** Every `vitest run` command in `text`, one for each line it stands on, in the order they stand. */
-export function commandsIn(text: string, matrix: Readonly<Record<string, string>> = {}): Command[] {
+export function commandsIn(
+  text: string,
+  matrix: Readonly<Record<string, unknown>> = {},
+): Command[] {
   const commands: Command[] = [];
   for (const line of text.split('\n')) {
     const at = line.search(vitestRun);
@@ -34,49 +38,41 @@ export function commandsIn(text: string, matrix: Readonly<Record<string, string>
   return commands;
 }
 
-/** A matrix value as text: a list entry that is itself a mapping, as `cli-npm`'s releases are, by its JSON. */
-function valueText(value: unknown): string {
-  return typeof value === 'object' ? JSON.stringify(value) : String(value);
-}
-
 /**
  * The combinations of a job's matrix: the product of its lists, none when it has no list, then
  * each `include` entry as a combination of its own. An entry that extends a combination of the lists, or an `exclude`, is
  * not expanded, and throws.
  */
-export function combinationsOf(
-  matrix: Readonly<Record<string, unknown>>,
-): Record<string, string>[] {
+function combinationsOf(matrix: Readonly<Record<string, unknown>>): Record<string, unknown>[] {
   const { include = [], exclude, ...lists } = matrix;
   if (exclude !== undefined) {
-    throw new Error('The matrix has an exclude, which this test does not expand.');
+    throw new Error('The matrix has an exclude, which this reader does not expand.');
   }
-  let combinations: Record<string, string>[] = Object.keys(lists).length === 0 ? [] : [{}];
+  let combinations: Record<string, unknown>[] = Object.keys(lists).length === 0 ? [] : [{}];
   for (const [key, values] of Object.entries(lists)) {
     combinations = combinations.flatMap((combination) =>
-      (values as unknown[]).map((value) => ({ ...combination, [key]: valueText(value) })),
+      (values as unknown[]).map((value) => ({ ...combination, [key]: value })),
     );
   }
   const product = [...combinations];
   for (const entry of include as Record<string, unknown>[]) {
-    const given = Object.fromEntries(
-      Object.entries(entry).map(([key, value]) => [key, valueText(value)]),
-    );
     const extended = product.some((combination) =>
-      Object.keys(lists).every((key) => !(key in given) || combination[key] === given[key]),
+      Object.keys(lists).every(
+        (key) => !(key in entry) || isDeepStrictEqual(combination[key], entry[key]),
+      ),
     );
     if (extended) {
       throw new Error(
-        `An include entry extends a combination of the lists, which this test does not expand: ${JSON.stringify(given)}`,
+        `An include entry extends a combination of the lists, which this reader does not expand: ${JSON.stringify(entry)}`,
       );
     }
-    combinations.push(given);
+    combinations.push(entry);
   }
   return combinations;
 }
 
 /** Whether a step with the condition `condition`, a conjunction of `matrix.<key> == '<value>'`, runs for `matrix`. */
-export function runsFor(condition: unknown, matrix: Readonly<Record<string, string>>): boolean {
+function runsFor(condition: unknown, matrix: Readonly<Record<string, unknown>>): boolean {
   if (condition === undefined) {
     return true;
   }
@@ -88,18 +84,18 @@ export function runsFor(condition: unknown, matrix: Readonly<Record<string, stri
     if (tested === null) {
       throw new Error(`The condition of a vitest step is no test of the matrix: ${condition}`);
     }
-    return matrix[tested[1] ?? ''] === tested[2];
+    return String(matrix[tested[1] ?? '']) === tested[2];
   });
 }
 
-/** One leg of a job of CI: the job's name, the values of its matrix, and the `vitest run` commands of the steps that run for them. */
+/** One leg of a job of CI: the job's name, the values of its matrix as the workflow writes them, and the `vitest run` commands of the steps that run for them. */
 export type Leg = {
   readonly job: string;
-  readonly matrix: Readonly<Record<string, string>>;
+  readonly matrix: Readonly<Record<string, unknown>>;
   readonly commands: Command[];
 };
 
-/** The jobs of a workflow, as far as this test reads them. */
+/** The jobs of a workflow, as far as this reader reads them. */
 type Jobs = Record<
   string,
   { strategy?: { matrix: Record<string, unknown> }; steps: { if?: unknown; run?: unknown }[] }
@@ -114,7 +110,9 @@ export function legsOfCi(workflow: string): Leg[] {
       continue;
     }
     if (strategy?.matrix === undefined) {
-      throw new Error(`The job ${job} runs Vitest with no matrix, which this test does not read.`);
+      throw new Error(
+        `The job ${job} runs Vitest with no matrix, which this reader does not read.`,
+      );
     }
     for (const matrix of combinationsOf(strategy.matrix)) {
       const commands = vitestSteps
@@ -138,4 +136,19 @@ export function legsByClass(legs: readonly Leg[]): Map<string, Leg[]> {
     classes.set(key, [...(classes.get(key) ?? []), leg]);
   }
   return classes;
+}
+
+/** The legs of one run together: those of the same job whose matrices match but for the keys `apart`, which split a run among legs or repeat it. */
+export function legsMatchingBut(
+  legs: readonly Leg[],
+  apart: readonly string[],
+): Map<string, Leg[]> {
+  const groups = new Map<string, Leg[]>();
+  for (const leg of legs) {
+    const matrix = Object.entries(leg.matrix).filter(([key]) => !apart.includes(key));
+    const key =
+      matrix.length === 0 ? leg.job : `${leg.job} ${JSON.stringify(Object.fromEntries(matrix))}`;
+    groups.set(key, [...(groups.get(key) ?? []), leg]);
+  }
+  return groups;
 }

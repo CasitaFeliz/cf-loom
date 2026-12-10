@@ -3,7 +3,7 @@ import { glob } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Leg, legsByClass, legsOfCi } from './ci-legs.ts';
+import { type Leg, legsMatchingBut, legsOfCi } from './ci-legs.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -16,6 +16,11 @@ const widenings = { node: '^', npm: '^', typescript: '~' } as const;
 
 type Tool = keyof typeof widenings;
 
+/** Whether `release` is one exact release, `<major>.<minor>.<patch>`, which CI installs as it is and a range can widen. */
+function isExactRelease(release: unknown): release is string {
+  return typeof release === 'string' && /^\d+\.\d+\.\d+$/.test(release);
+}
+
 /** Compares two releases number by number, so that `24.16.0` follows `24.9.0`, which text would not. */
 function byRelease(left: string, right: string): number {
   const [leftMajor = 0, leftMinor = 0, leftPatch = 0] = left.split('.').map(Number);
@@ -23,9 +28,9 @@ function byRelease(left: string, right: string): number {
   return leftMajor - rightMajor || leftMinor - rightMinor || leftPatch - rightPatch;
 }
 
-/** The range cf-loom promises for `tool` when CI runs it on `releases`: each release widened, joined by ` || ` in ascending order of the releases. */
+/** The range cf-loom promises for `tool` when CI runs it on `releases`, distinct and exact: each release widened, joined by ` || ` in ascending order of the releases. */
 function promisedRange(tool: Tool, releases: readonly string[]): string {
-  return [...new Set(releases)]
+  return [...releases]
     .sort(byRelease)
     .map((release) => `${widenings[tool]}${release}`)
     .join(' || ');
@@ -43,27 +48,15 @@ type Statements = {
   readonly cliReadme: string;
 };
 
-/** The Node releases the legs of CI name, one for each leg that names one. */
-function nodeReleasesOf(legs: readonly Leg[]): string[] {
-  const releases: string[] = [];
-  for (const {
-    matrix: { node },
-  } of legs) {
-    if (node !== undefined) {
-      releases.push(node);
-    }
-  }
-  return releases;
-}
-
-/** The npm releases the legs of CI name: the `version` of the `npm` entry of each leg that has one. */
-function npmReleasesOf(legs: readonly Leg[]): string[] {
-  const releases: string[] = [];
-  for (const {
-    matrix: { npm },
-  } of legs) {
-    if (npm !== undefined) {
-      releases.push((JSON.parse(npm) as { version: string }).version);
+/** The releases of `key` the legs of CI name, one for each leg that names one: the value as the matrix writes it, or the `version` of a mapping. */
+function releasesOf(legs: readonly Leg[], key: string): unknown[] {
+  const releases: unknown[] = [];
+  for (const { matrix } of legs) {
+    const value = matrix[key];
+    if (value !== undefined) {
+      releases.push(
+        typeof value === 'object' && value !== null ? Reflect.get(value, 'version') : value,
+      );
     }
   }
   return releases;
@@ -72,20 +65,28 @@ function npmReleasesOf(legs: readonly Leg[]): string[] {
 /** What the repository says about the releases of one tool: where it declares the range, which only some tools read, and which documents quote it. */
 type ToolStatements = {
   readonly tool: Tool;
-  readonly releases: readonly string[];
+  readonly releases: readonly unknown[];
   readonly declared: Readonly<Record<string, string | undefined>>;
   readonly documents: Readonly<Record<string, string>>;
 };
 
 /**
  * What differs between the range CI's releases of a tool give and what the repository says: each
- * declaration is that range, and each document quotes it in backticks.
+ * release is one exact release, each declaration is that range, and each document quotes it in
+ * backticks.
  */
 function rangeProblems({ tool, releases, declared, documents }: ToolStatements): string[] {
   if (releases.length === 0) {
     return [`no leg of ci.yml names a release of ${tool}`];
   }
-  const range = promisedRange(tool, releases);
+  const distinct = [...new Set(releases)];
+  const exact = distinct.filter(isExactRelease);
+  if (exact.length !== distinct.length) {
+    return distinct
+      .filter((release) => !isExactRelease(release))
+      .map((release) => `\`${String(release)}\` is not one exact release of ${tool}`);
+  }
+  const range = promisedRange(tool, exact);
   const problems: string[] = [];
   for (const [place, said] of Object.entries(declared)) {
     if (said !== range) {
@@ -111,13 +112,13 @@ function nodeProblems({ workflow, manifests, readme }: Statements): string[] {
   );
   return rangeProblems({
     tool: 'node',
-    releases: nodeReleasesOf(legsOfCi(workflow)),
+    releases: releasesOf(legsOfCi(workflow), 'node'),
     declared,
     documents: { 'README.md': readme },
   });
 }
 
-/** What differs between the npm releases CI tests, `engines.npm` of the CLI and the range the CLI README quotes. */
+/** What differs between the npm releases the `cli-npm` job tests, `engines.npm` of the CLI and the range the CLI README quotes. */
 function npmProblems({ workflow, manifests, cliReadme }: Statements): string[] {
   const declared = {
     'engines.npm of packages/cli/package.json':
@@ -125,18 +126,18 @@ function npmProblems({ workflow, manifests, cliReadme }: Statements): string[] {
   };
   return rangeProblems({
     tool: 'npm',
-    releases: npmReleasesOf(legsOfCi(workflow)),
+    releases: releasesOf(
+      legsOfCi(workflow).filter(({ job }) => job === 'cli-npm'),
+      'npm',
+    ),
     declared,
     documents: { 'packages/cli/README.md': cliReadme },
   });
 }
 
-/** What differs between the TypeScript release of the catalog, which must be exact, and the range the README quotes. */
+/** What differs between the TypeScript release of the catalog and the range the README quotes. */
 function typescriptProblems({ workspace, readme }: Statements): string[] {
   const release: unknown = parse(workspace).catalog?.typescript;
-  if (typeof release !== 'string' || !/^\d+\.\d+\.\d+$/.test(release)) {
-    return [`the catalog's typescript is \`${release}\`, not one exact release`];
-  }
   return rangeProblems({
     tool: 'typescript',
     releases: [release],
@@ -145,8 +146,12 @@ function typescriptProblems({ workspace, readme }: Statements): string[] {
   });
 }
 
-/** What is wrong with where CI runs: a leg that names no Node release, and a class of legs that does not run on each release the legs name. */
-function legProblems(legs: readonly Leg[]): string[] {
+/**
+ * What is wrong with where CI runs: a leg that names no Node release, and a run that does not run
+ * on each release the legs name, a run being the legs of one job whose matrices match but for
+ * `node` and `shard`.
+ */
+function nodeCoverageProblems(legs: readonly Leg[]): string[] {
   const problems: string[] = [];
   for (const { job, matrix } of legs) {
     const { node } = matrix;
@@ -154,10 +159,10 @@ function legProblems(legs: readonly Leg[]): string[] {
       problems.push(`a leg of ${job} names no node release: ${JSON.stringify(matrix)}`);
     }
   }
-  const releases = [...new Set(nodeReleasesOf(legs))].sort(byRelease);
-  for (const [key, group] of legsByClass(legs)) {
+  const releases = [...new Set(releasesOf(legs, 'node'))];
+  for (const [key, run] of legsMatchingBut(legs, ['node', 'shard'])) {
     const missing = releases.filter(
-      (release) => !group.some(({ matrix: { node } }) => node === release),
+      (release) => !run.some(({ matrix: { node } }) => node === release),
     );
     if (missing.length > 0) {
       problems.push(`the legs of ${key} do not run on node ${missing.join(', ')}`);
@@ -168,7 +173,7 @@ function legProblems(legs: readonly Leg[]): string[] {
 
 /** What is wrong with the Node the repository develops, builds and releases with: it is not one of the releases CI tests. */
 function repositoryNodeProblems({ workflow, nodeVersion }: Statements): string[] {
-  const releases = nodeReleasesOf(legsOfCi(workflow));
+  const releases = releasesOf(legsOfCi(workflow), 'node');
   const own = nodeVersion.trim();
   return releases.includes(own)
     ? []
@@ -195,15 +200,24 @@ async function repositoryStatements(): Promise<Statements> {
 const nodeRange = '^24.16.0 || ^26.13.0';
 const npmRange = '^11.13.0 || ^12.2.1';
 
-/** A workflow of the shape of CI's: a `check` job with the matrix lines given and a `cli-npm` job over `nodes` and `npms`. */
+/**
+ * A workflow of the shape of CI's: a `check` job with the matrix lines given and a `cli-npm` job
+ * with the matrix lines given, by default one over `nodes` and `npms`.
+ */
 const aWorkflow = ({
   checkMatrix = ['memory: [light]', 'node: [24.16.0, 26.13.0]'],
   nodes = ['24.16.0', '26.13.0'],
   npms = ['11.13.0', '12.2.1'],
+  cliNpmMatrix = [
+    `node: [${nodes.join(', ')}]`,
+    'npm:',
+    ...npms.flatMap((version) => [`  - version: ${version}`, '    sha256: PENDING']),
+  ],
 }: {
   readonly checkMatrix?: readonly string[];
   readonly nodes?: readonly string[];
   readonly npms?: readonly string[];
+  readonly cliNpmMatrix?: readonly string[];
 } = {}) =>
   [
     'jobs:',
@@ -216,12 +230,7 @@ const aWorkflow = ({
     '  cli-npm:',
     '    strategy:',
     '      matrix:',
-    `        node: [${nodes.join(', ')}]`,
-    '        npm:',
-    ...npms.flatMap((version) => [
-      `          - version: ${version}`,
-      '            sha256: PENDING',
-    ]),
+    ...cliNpmMatrix.map((line) => `        ${line}`),
     '    steps:',
     '      - run: node node_modules/vitest/vitest.mjs run --project @cf-loom/cli',
     '',
@@ -250,10 +259,10 @@ describe('the Node releases cf-loom supports', () => {
     expect(problems).toEqual([]);
   });
 
-  it("every class of CI's legs runs on each Node release CI tests", async () => {
+  it("every run of CI's legs runs on each Node release CI tests", async () => {
     const { workflow } = await repositoryStatements();
 
-    const problems = legProblems(legsOfCi(workflow));
+    const problems = nodeCoverageProblems(legsOfCi(workflow));
 
     expect(problems).toEqual([]);
   });
@@ -271,27 +280,25 @@ describe('the Node releases cf-loom supports', () => {
 
     const problems = [
       ...nodeProblems(repository),
-      ...legProblems(legsOfCi(repository.workflow)),
+      ...nodeCoverageProblems(legsOfCi(repository.workflow)),
       ...repositoryNodeProblems(repository),
     ];
 
     expect(problems).toEqual([]);
   });
 
-  it('a class that misses a Node release fails', () => {
+  it('a run that misses a Node release fails', () => {
     const workflow = aWorkflow({ checkMatrix: ['memory: [light]', 'node: [24.16.0]'] });
 
-    const problems = legProblems(legsOfCi(workflow));
+    const problems = nodeCoverageProblems(legsOfCi(workflow));
 
-    expect(problems).toEqual(['the legs of check light do not run on node 26.13.0']);
+    expect(problems).toEqual(['the legs of check {"memory":"light"} do not run on node 26.13.0']);
   });
 
-  it("an engines.node that admits a release CI does not test fails, and so does one package's engines.node that differs", () => {
+  it('an engines.node that admits a release CI does not test fails', () => {
     const repository = aRepository({
       manifests: {
         'packages/cli/package.json': { engines: { node: `${nodeRange} || ^28.0.0` } },
-        'packages/contract/package.json': { engines: { node: '>=24' } },
-        'packages/server/package.json': {},
       },
     });
 
@@ -299,7 +306,35 @@ describe('the Node releases cf-loom supports', () => {
 
     expect(problems).toEqual([
       'engines.node of packages/cli/package.json is `^24.16.0 || ^26.13.0 || ^28.0.0`, but CI tests node `^24.16.0 || ^26.13.0`',
+    ]);
+  });
+
+  it("one package's engines.node that differs from the others fails", () => {
+    const repository = aRepository({
+      manifests: {
+        'packages/cli/package.json': { engines: { node: nodeRange } },
+        'packages/contract/package.json': { engines: { node: '>=24' } },
+      },
+    });
+
+    const problems = nodeProblems(repository);
+
+    expect(problems).toEqual([
       'engines.node of packages/contract/package.json is `>=24`, but CI tests node `^24.16.0 || ^26.13.0`',
+    ]);
+  });
+
+  it('a package with no engines fails', () => {
+    const repository = aRepository({
+      manifests: {
+        'packages/cli/package.json': { engines: { node: nodeRange } },
+        'packages/server/package.json': {},
+      },
+    });
+
+    const problems = nodeProblems(repository);
+
+    expect(problems).toEqual([
       'engines.node of packages/server/package.json is absent, but CI tests node `^24.16.0 || ^26.13.0`',
     ]);
   });
@@ -340,12 +375,46 @@ describe('the Node releases cf-loom supports', () => {
       ],
     });
 
-    const problems = legProblems(legsOfCi(workflow));
+    const problems = nodeCoverageProblems(legsOfCi(workflow));
 
     expect(problems).toEqual([
       'a leg of check names no node release: {"memory":"growth","shard":"1/2"}',
-      'the legs of check growth do not run on node 24.16.0, 26.13.0',
+      'the legs of check {"memory":"growth"} do not run on node 24.16.0, 26.13.0',
     ]);
+  });
+
+  it('a Node release that is not one exact release fails, and never throws', () => {
+    const nodes = ['24.16.0', '26'];
+    const repository = aRepository({
+      workflow: aWorkflow({ checkMatrix: ['memory: [light]', 'node: [24.16.0, 26]'], nodes }),
+      manifests: { 'packages/contract/package.json': { engines: { node: '^24.16.0 || ^26' } } },
+      readme: 'Run on Node in `^24.16.0 || ^26`.',
+    });
+
+    const problems = [
+      ...nodeProblems(repository),
+      ...nodeCoverageProblems(legsOfCi(repository.workflow)),
+    ];
+
+    expect(problems).toEqual(['`26` is not one exact release of node']);
+  });
+
+  it('a run that misses a Node release fails, even when another run of its job covers it', () => {
+    const workflow = aWorkflow({
+      cliNpmMatrix: [
+        'include:',
+        '  - node: 24.16.0',
+        '    npm: 11.13.0',
+        '  - node: 24.16.0',
+        '    npm: 12.2.1',
+        '  - node: 26.13.0',
+        '    npm: 12.2.1',
+      ],
+    });
+
+    const problems = nodeCoverageProblems(legsOfCi(workflow));
+
+    expect(problems).toEqual(['the legs of cli-npm {"npm":"11.13.0"} do not run on node 26.13.0']);
   });
 
   it('a .node-version that is not among the Node releases CI tests fails', () => {
@@ -379,7 +448,7 @@ describe('the TypeScript release cf-loom supports', () => {
 
     const problems = typescriptProblems(repository);
 
-    expect(problems).toEqual(["the catalog's typescript is `^7.0.2`, not one exact release"]);
+    expect(problems).toEqual(['`^7.0.2` is not one exact release of typescript']);
   });
 });
 
@@ -435,14 +504,55 @@ describe('the npm releases the CLI supports', () => {
     expect(problems).toEqual(['packages/cli/README.md does not quote `^11.13.0 || ^12.2.1`']);
   });
 
-  it("the npm releases are read from the cli-npm matrix's npm values, so a Node release in the same job is not one", () => {
+  it("the npm releases are read from the cli-npm matrix's npm values, so a version under its node is not one", () => {
     const repository = aRepository({
-      workflow: aWorkflow({ nodes: ['24.16.0', '26.13.0', '28.0.0'] }),
+      workflow: aWorkflow({
+        cliNpmMatrix: [
+          'node:',
+          '  - version: 24.16.0',
+          '  - version: 28.0.0',
+          'npm:',
+          '  - version: 11.13.0',
+          '  - version: 12.2.1',
+        ],
+      }),
     });
 
     const problems = npmProblems(repository);
 
     expect(problems).toEqual([]);
+  });
+
+  it('the npm releases are read from the cli-npm job only, so an npm of another job is not one', () => {
+    const repository = aRepository({
+      workflow: aWorkflow({
+        checkMatrix: ['memory: [light]', 'node: [24.16.0, 26.13.0]', 'npm: [13.0.0]'],
+      }),
+    });
+
+    const problems = npmProblems(repository);
+
+    expect(problems).toEqual([]);
+  });
+
+  it('npm releases listed as plain values are read as releases', () => {
+    const repository = aRepository({
+      workflow: aWorkflow({ cliNpmMatrix: ['node: [24.16.0, 26.13.0]', 'npm: [11.13.0, 12.2.1]'] }),
+    });
+
+    const problems = npmProblems(repository);
+
+    expect(problems).toEqual([]);
+  });
+
+  it('an npm release that is not one exact release fails, and never throws', () => {
+    const repository = aRepository({
+      workflow: aWorkflow({ cliNpmMatrix: ['node: [24.16.0, 26.13.0]', 'npm: [12]'] }),
+    });
+
+    const problems = npmProblems(repository);
+
+    expect(problems).toEqual(['`12` is not one exact release of npm']);
   });
 
   it('the npm range is in ascending numeric order of the releases, whatever order the matrix lists them in', () => {
