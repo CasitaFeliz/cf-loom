@@ -24,7 +24,7 @@ jobs:
       fail-fast: false
       matrix:
         memory: [light, heavy]
-        node: [24.16.0, 26.13.0]
+        node: [24.16.0, 26.15.0]
         include:
           - memory: growth
             node: 24.16.0
@@ -33,10 +33,10 @@ jobs:
             node: 24.16.0
             shard: 2/2
           - memory: growth
-            node: 26.13.0
+            node: 26.15.0
             shard: 1/2
           - memory: growth
-            node: 26.13.0
+            node: 26.15.0
             shard: 2/2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -126,7 +126,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node: [24.16.0, 26.13.0]
+        node: [24.16.0, 26.15.0]
         npm:
           - version: 11.13.0
             sha256: a4ffa1de3bf1c7f9d5e3dd24fe2921970bdb1589d647f4083eaaaab3be974b7e
