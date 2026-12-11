@@ -21,7 +21,7 @@ import {
   type Packing,
   packedForPublish,
   packedPathsOf,
-  publishTarball,
+  publishFolder,
   unchangedSince,
 } from '../registry/index.ts';
 import type { DistTag } from '../versioning/index.ts';
@@ -157,7 +157,7 @@ async function builtAndPublished(
   if (unchanged.kind === 'failed') {
     return unchanged;
   }
-  return await publishTarball(npm, { file: packed.file, spec: packing.expected.spec, tag });
+  return await publishFolder(npm, { folder: packing.folder, spec: packing.expected.spec, tag });
 }
 
 async function builtAs(build: Build): Promise<Built> {

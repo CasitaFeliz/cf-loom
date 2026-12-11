@@ -12,40 +12,40 @@ export type Packing = {
   readonly expected: ExpectedSnapshot;
 };
 
-/** A tarball to publish as a package's version, called by its spec, and the dist-tag it takes. */
+/** A staged folder to publish as a package's version, called by its spec, and the dist-tag it takes. */
 export type Publishing = {
-  readonly file: string;
+  readonly folder: string;
   readonly spec: string;
   readonly tag: DistTag;
 };
 
 /**
- * Packs a staged folder into the one tarball that will be published and reads it as `check` will
- * read the version from the registry, so that a package `check` cannot read is never published.
+ * Packs a staged folder into a tarball outside it and reads it as `check` will read the version
+ * from the registry, so that a package `check` cannot read is never published.
  */
 export async function packedForPublish(
   npm: NpmPlace,
   { folder, into, expected }: Packing,
-): Promise<{ readonly kind: 'packed'; readonly file: string } | Failed> {
+): Promise<{ readonly kind: 'packed' } | Failed> {
   const packed = await packedTarballOf(npm, { spec: expected.spec, target: folder }, into);
   if (packed.kind === 'failed') {
     return packed;
   }
   const read = publishedSnapshotIn(packed.bytes, expected);
-  return read.kind === 'failed' ? read : { kind: 'packed', file: packed.file };
+  return read.kind === 'failed' ? read : { kind: 'packed' };
 }
 
 /**
- * Publishes a tarball through the organization's npm, in the project's directory, with no
- * lifecycle script, and never naming a registry: where it goes is the organization's npm
- * configuration, and the `publishConfig` in the tarball's package.json.
+ * Publishes a staged folder through the organization's npm, in the project's directory, with no
+ * lifecycle script, and never naming a registry. npm reads a folder as the package being
+ * published, so its `allow-file` and `allow-directory` settings do not refuse it.
  */
-export async function publishTarball(
+export async function publishFolder(
   npm: NpmPlace,
-  { file, spec, tag }: Publishing,
+  { folder, spec, tag }: Publishing,
 ): Promise<{ readonly kind: 'published' } | Failed> {
   const label = `npm publish ${spec}`;
-  const args = ['publish', file, '--tag', tag, '--ignore-scripts'];
+  const args = ['publish', folder, '--tag', tag, '--ignore-scripts'];
   const run = await jsonFromNpm(npm, { label, args }, anyPrint);
   switch (run.kind) {
     case 'json':
