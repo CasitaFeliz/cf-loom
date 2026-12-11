@@ -465,8 +465,16 @@ function killedPackage(
     encoding: 'utf8',
     env: { ...process.env, killOn: kill.on, killAt: String(kill.at) },
   });
-  return { status: ran.status, signal: ran.signal };
+  return { status: ran.status, signal: ran.signal, stdout: ran.stdout, stderr: ran.stderr };
 }
+
+/** How `package` ends when its process that runs the project's code is killed: one line, exit 3. */
+const killedRun = {
+  status: 3,
+  signal: null,
+  stdout: '',
+  stderr: "The process that runs the project's code was stopped by SIGKILL\n",
+};
 
 /** The Contract Package built in a folder of its own, where only its two peers are installed. */
 function builtPackage(): string {
@@ -2326,22 +2334,25 @@ describe('cf-loom package: where it writes', () => {
       });
       const hook = join(aFolder(), 'kill.mjs');
       writeFileSync(hook, killHook);
-      const outcomes: (string | null)[] = [];
+      const killedRuns: ReturnType<typeof killedPackage>[] = [];
+      let last: ReturnType<typeof killedPackage> | undefined;
 
-      for (let at = 1; at < 50; at++) {
-        const killed = killedPackage(project, hook, { on, at });
-        outcomes.push(killed.signal);
+      for (let at = 1; at < 50 && last === undefined; at++) {
+        const ran = killedPackage(project, hook, { on, at });
         const rerun = cfLoom(project, 'package');
         expect(rerun).toMatchObject({ status: 0, stderr: '' });
         expect(read(project, `${defaultOut}/node_modules/kept.txt`)).toBe('install');
         expect(read(project, `${defaultOut}/dist/index.js`)).toBe('export {};\n');
-        if (killed.signal === null) {
-          break;
+        if (ran.status === 3) {
+          killedRuns.push(ran);
+        } else {
+          last = ran;
         }
       }
 
-      expect(outcomes.at(-1)).toBeNull();
-      expect(outcomes.filter((signal) => signal === 'SIGKILL').length).toBeGreaterThan(0);
+      expect(last).toMatchObject({ status: 0, stderr: '' });
+      expect(killedRuns.length).toBeGreaterThan(0);
+      expect(killedRuns).toEqual(killedRuns.map(() => killedRun));
     },
   );
 });
