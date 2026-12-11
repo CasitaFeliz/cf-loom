@@ -431,6 +431,66 @@ describe("the classes of CI's legs", () => {
     ]);
   });
 
+  test('the legs of a run are found by the key their --shard reads, whatever it is named', () => {
+    const workflow = `jobs:
+  check:
+    strategy:
+      matrix:
+        include:
+          - {memory: growth, node: 24.16.0, part: 1/2}
+          - {memory: growth, node: 24.16.0, part: 2/2}
+    steps:
+      - run: pnpm vitest run --project '*-growth' --shard='\${{ matrix.part }}'
+`;
+
+    const { problems, filtersOfClasses } = classesOfCi(workflow);
+
+    expect(problems).toEqual([]);
+    expect(filtersOfClasses).toEqual([[['*-growth'], ['*-growth']]]);
+  });
+
+  test('a key that is no tool and no shard names the class: an os list makes two classes of cli-npm', () => {
+    const workflow = cliNpmWorkflow(`  cli-npm:
+    strategy:
+      matrix:
+        node: [24.16.0, 26.15.0]
+        os: [linux, mac]
+    steps:
+      - run: node node_modules/vitest/vitest.mjs run --project @cf-loom/cli
+`);
+
+    const { problems, filtersOfClasses } = classesOfCi(workflow);
+
+    expect(problems).toEqual([]);
+    expect(filtersOfClasses).toEqual([
+      [['!@cf-loom/cli']],
+      [['@cf-loom/cli'], ['@cf-loom/cli']],
+      [['@cf-loom/cli'], ['@cf-loom/cli']],
+    ]);
+  });
+
+  test('two legs equal but for their shard, of which an if gives only one the step with --shard, are two runs', () => {
+    const workflow = `jobs:
+  check:
+    strategy:
+      matrix:
+        include:
+          - {memory: growth, node: 24.16.0, shard: 1/2}
+          - {memory: growth, node: 24.16.0, shard: 2/2}
+    steps:
+      - if: matrix.shard == '1/2'
+        run: pnpm vitest run --project '*-growth' --shard='\${{ matrix.shard }}'
+      - if: matrix.shard == '2/2'
+        run: pnpm vitest run --project '*-growth'
+`;
+
+    const { problems } = classesOfCi(workflow);
+
+    expect(problems).toEqual([
+      'the legs of check {"memory":"growth","node":"24.16.0"} run the shards 1/2, not 1/2, 2/2',
+    ]);
+  });
+
   test('a job that runs Vitest with no matrix is refused, since its legs would not be read', () => {
     const workflow = `jobs:
   light:
