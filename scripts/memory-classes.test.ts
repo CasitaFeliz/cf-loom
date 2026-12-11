@@ -32,7 +32,7 @@ function classOfProject(name: string): MemoryClass | undefined {
   return classNames.find((memoryClass) => name.endsWith(`-${memoryClass}`));
 }
 
-/** Vitest as a run resolves the projects its `--project` filters select, among those of `projectsWithoutInlineOnes`, ready to run a file in each. */
+/** Vitest, as `vitest run` starts it, resolves the projects its `--project` filters select, among those of `projectsWithoutInlineOnes`, ready to run a file in each. */
 function startVitest(filters: readonly string[] = []): Promise<Vitest> {
   return createVitest('test', {
     watch: false,
@@ -73,11 +73,11 @@ test('reports its heap limit', ({ task }) => {
 `;
 }
 
-/** What running the file in every project reported: each project's heap limit, and the errors the run itself raised. */
-type HeapRun = { readonly limits: Record<string, number>; readonly errors: readonly unknown[] };
+/** What running the file in every project reported: each project's heap limit, and the errors Vitest itself raised. */
+type HeapReport = { readonly limits: Record<string, number>; readonly errors: readonly unknown[] };
 
 /** Runs the file in every project of `vitest` with no `NODE_OPTIONS` of this process to inherit, so the root configuration is the only source of a budget. */
-async function runningInEveryProject(vitest: Vitest, directory: string): Promise<HeapRun> {
+async function runningInEveryProject(vitest: Vitest, directory: string): Promise<HeapReport> {
   const specFile = join(directory, 'heap-limit.test.ts');
   const reportPath = join(directory, 'reports.jsonl');
   writeFileSync(specFile, reportsItsHeapLimit(reportPath));
@@ -163,7 +163,7 @@ function strangersInProjects(
 }
 
 /** What is wrong with the legs of one run: a leg that runs no Vitest, or shards that are not 1/n to n/n, or not alone and unsharded. */
-function legProblems(key: string, group: readonly Leg[]): string[] {
+function runProblems(key: string, group: readonly Leg[]): string[] {
   const shards = group.map(
     ({ commands }) => commands.find(({ shard }) => shard !== undefined)?.shard,
   );
@@ -206,7 +206,7 @@ function classesOfCi(workflow: string): ClassesOfCi {
   const filtersOfClasses: ClassesOfCi['filtersOfClasses'] = [];
   const legs = legsOfCi(workflow);
   for (const [key, run] of runsOf(legs)) {
-    for (const problem of legProblems(key, run)) {
+    for (const problem of runProblems(key, run)) {
       problems.push(problem);
     }
   }
@@ -235,15 +235,15 @@ async function projectsSelectedBy(
   return selected;
 }
 
-/** The projects that do not run in exactly one of `runs`, each with how many runs of `what` select it. */
+/** The projects that do not run in exactly one of `selections`, each with how many selections of `what` select it. */
 function projectsNotRunOnce(
   all: readonly string[],
-  runs: readonly (readonly string[])[],
+  selections: readonly (readonly string[])[],
   what: string,
 ): string[] {
   const problems: string[] = [];
   for (const name of all) {
-    const count = runs.filter((projects) => projects.includes(name)).length;
+    const count = selections.filter((projects) => projects.includes(name)).length;
     if (count !== 1) {
       problems.push(`${name} runs in ${count} of ${what}, not in exactly one`);
     }
@@ -251,7 +251,7 @@ function projectsNotRunOnce(
   return problems;
 }
 
-describe('the memory classes of the test run', () => {
+describe('the memory classes of the tests', () => {
   test("every project's test process gets its class's heap limit", async () => {
     const vitest = await startVitest();
     const directory = mkdtempSync(join(tmpdir(), 'memory-classes-'));
@@ -270,9 +270,9 @@ describe('the memory classes of the test run', () => {
         ),
       );
 
-      const run = await runningInEveryProject(vitest, directory);
+      const report = await runningInEveryProject(vitest, directory);
 
-      expect(run).toEqual({ limits: wanted, errors: [] });
+      expect(report).toEqual({ limits: wanted, errors: [] });
     } finally {
       await vitest.close();
       rmSync(directory, { recursive: true, force: true });
@@ -316,7 +316,7 @@ describe('the memory classes of the test run', () => {
     }
   });
 
-  test("each project runs in exactly one class of CI's legs, whose shards are 1/n to n/n, and in exactly one of pnpm test and pnpm test:growth", async () => {
+  test("each project runs in exactly one class of CI's legs, each run of which has the shards 1/n to n/n, and in exactly one of pnpm test and pnpm test:growth", async () => {
     const vitest = await startVitest();
     try {
       const all = vitest.projects.map(({ name }) => name);
