@@ -8,7 +8,7 @@ import { growthHeapMegabytes } from '../packages/contract/vitest.growth.config.t
 import { heavyHeapMegabytes } from '../packages/contract/vitest.heavy.config.ts';
 import { runForOutput } from '../packages/messaging/test/test-process.ts';
 import { lightHeapMegabytes } from '../vitest.config.ts';
-import { commandsIn, type Leg, legsByClass, legsMatchingBut, legsOfCi } from './ci-legs.ts';
+import { classesOf, commandsIn, type Leg, legsOfCi, runsOf } from './ci-legs.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -205,12 +205,12 @@ function classesOfCi(workflow: string): ClassesOfCi {
   const problems: string[] = [];
   const filtersOfClasses: ClassesOfCi['filtersOfClasses'] = [];
   const legs = legsOfCi(workflow);
-  for (const [key, run] of legsMatchingBut(legs, ['shard'])) {
+  for (const [key, run] of runsOf(legs)) {
     for (const problem of legProblems(key, run)) {
       problems.push(problem);
     }
   }
-  for (const [key, group] of legsByClass(legs)) {
+  for (const [key, group] of classesOf(legs)) {
     for (const problem of differentFilters(key, group)) {
       problems.push(problem);
     }

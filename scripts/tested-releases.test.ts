@@ -3,7 +3,7 @@ import { glob } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Leg, legsMatchingBut, legsOfCi, releaseOf, type ToolKey } from './ci-legs.ts';
+import { classesOf, type Leg, legsOfCi, releaseOf, type ToolKey, toolKeys } from './ci-legs.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -149,9 +149,8 @@ function typescriptProblems({ workspace, readme }: Statements): string[] {
 }
 
 /**
- * What is wrong with where CI runs: a leg that names no Node release, and a run that does not run
- * on each release the legs name, a run being the legs of one job whose matrices match but for
- * `node` and `shard`.
+ * What is wrong with where CI runs: a leg that names no Node release, and a class that does not run
+ * on each Node release the legs name with each release of every other tool it names.
  */
 function nodeCoverageProblems(legs: readonly Leg[]): string[] {
   const problems: string[] = [];
@@ -160,16 +159,32 @@ function nodeCoverageProblems(legs: readonly Leg[]): string[] {
       problems.push(`a leg of ${leg.job} names no node release: ${JSON.stringify(leg.matrix)}`);
     }
   }
-  const releases = [...new Set(releasesOf(legs, 'node'))];
-  for (const [key, run] of legsMatchingBut(legs, ['node', 'shard'])) {
-    const missing = releases.filter(
-      (release) => !run.some((leg) => releaseOf(leg, 'node') === release),
-    );
+  const nodes = [...new Set(releasesOf(legs, 'node'))];
+  for (const [name, group] of classesOf(legs)) {
+    const missing = combinationsMissedBy(group, nodes);
     if (missing.length > 0) {
-      problems.push(`the legs of ${key} do not run on node ${missing.join(', ')}`);
+      problems.push(`the legs of ${name} do not run on ${missing.join(', ')}`);
     }
   }
   return problems;
+}
+
+/** The combinations of releases a class does not run on, each as `node <release> with <tool> <release>`: every Node release of `nodes` with each release of every other tool the class names. */
+function combinationsMissedBy(group: readonly Leg[], nodes: readonly unknown[]): string[] {
+  const others = toolKeys.filter((tool) => tool !== 'node' && releasesOf(group, tool).length > 0);
+  const tools: ToolKey[] = ['node', ...others];
+  let wanted: unknown[][] = nodes.map((node) => [node]);
+  for (const tool of others) {
+    const releases = [...new Set(releasesOf(group, tool))];
+    wanted = wanted.flatMap((combination) => releases.map((release) => [...combination, release]));
+  }
+  const ran = new Set(
+    group.map((leg) => JSON.stringify(tools.map((tool) => releaseOf(leg, tool)))),
+  );
+  const missed = wanted.filter((combination) => !ran.has(JSON.stringify(combination)));
+  return missed.map((combination) =>
+    combination.map((release, index) => `${tools[index]} ${String(release)}`).join(' with '),
+  );
 }
 
 /** What is wrong with the Node the repository develops, builds and releases with: it is not one of the releases CI tests. */
@@ -207,6 +222,7 @@ const npmRange = '^11.13.0 || ^12.2.1';
  */
 const aWorkflow = ({
   checkMatrix = ['memory: [light]', 'node: [24.16.0, 26.13.0]'],
+  checkSteps = ["- run: pnpm vitest run --project '!@cf-loom/cli'"],
   nodes = ['24.16.0', '26.13.0'],
   npms = ['11.13.0', '12.2.1'],
   cliNpmMatrix = [
@@ -216,6 +232,7 @@ const aWorkflow = ({
   ],
 }: {
   readonly checkMatrix?: readonly string[];
+  readonly checkSteps?: readonly string[];
   readonly nodes?: readonly string[];
   readonly npms?: readonly string[];
   readonly cliNpmMatrix?: readonly string[];
@@ -227,7 +244,7 @@ const aWorkflow = ({
     '      matrix:',
     ...checkMatrix.map((line) => `        ${line}`),
     '    steps:',
-    "      - run: pnpm vitest run --project '!@cf-loom/cli'",
+    ...checkSteps.map((line) => `      ${line}`),
     '  cli-npm:',
     '    strategy:',
     '      matrix:',
@@ -260,7 +277,7 @@ describe('the Node releases cf-loom supports', () => {
     expect(problems).toEqual([]);
   });
 
-  it("every run of CI's legs runs on each Node release CI tests", async () => {
+  it("every class of CI's legs runs on each Node release CI tests with each release of its other tools", async () => {
     const { workflow } = await repositoryStatements();
 
     const problems = nodeCoverageProblems(legsOfCi(workflow));
@@ -288,7 +305,7 @@ describe('the Node releases cf-loom supports', () => {
     expect(problems).toEqual([]);
   });
 
-  it('a run that misses a Node release fails', () => {
+  it('a class that misses a Node release fails', () => {
     const workflow = aWorkflow({ checkMatrix: ['memory: [light]', 'node: [24.16.0]'] });
 
     const problems = nodeCoverageProblems(legsOfCi(workflow));
@@ -374,13 +391,19 @@ describe('the Node releases cf-loom supports', () => {
         '  - memory: growth',
         '    shard: 1/2',
       ],
+      checkSteps: [
+        "- if: matrix.memory == 'light'",
+        "  run: pnpm vitest run --project '!*-growth' --project '!@cf-loom/cli'",
+        "- if: matrix.memory == 'growth'",
+        `  run: pnpm vitest run --project '*-growth' --shard='\${{ matrix.shard }}'`,
+      ],
     });
 
     const problems = nodeCoverageProblems(legsOfCi(workflow));
 
     expect(problems).toEqual([
       'a leg of check names no node release: {"memory":"growth","shard":"1/2"}',
-      'the legs of check {"memory":"growth"} do not run on node 24.16.0, 26.13.0',
+      'the legs of check {"memory":"growth"} do not run on node 24.16.0, node 26.13.0',
     ]);
   });
 
@@ -400,7 +423,7 @@ describe('the Node releases cf-loom supports', () => {
     expect(problems).toEqual(['`26` is not one exact release of node']);
   });
 
-  it('a run that misses a Node release fails, even when another run of its job covers it', () => {
+  it('a class that runs a Node release with one npm release but not with another fails', () => {
     const workflow = aWorkflow({
       cliNpmMatrix: [
         'include:',
@@ -415,7 +438,7 @@ describe('the Node releases cf-loom supports', () => {
 
     const problems = nodeCoverageProblems(legsOfCi(workflow));
 
-    expect(problems).toEqual(['the legs of cli-npm {"npm":"11.13.0"} do not run on node 26.13.0']);
+    expect(problems).toEqual(['the legs of cli-npm do not run on node 26.13.0 with npm 11.13.0']);
   });
 
   it('a Node release written as a mapping is read by its version, in the range and in the coverage check', () => {
@@ -437,6 +460,23 @@ describe('the Node releases cf-loom supports', () => {
       ...nodeProblems(repository),
       ...nodeCoverageProblems(legsOfCi(repository.workflow)),
     ];
+
+    expect(problems).toEqual([]);
+  });
+
+  it('a leg that misses a tool its class names passes: a cli-npm leg with no npm beside legs that have one', () => {
+    const workflow = aWorkflow({
+      cliNpmMatrix: [
+        'include:',
+        '  - node: 24.16.0',
+        '    npm: 12.2.1',
+        '  - node: 26.13.0',
+        '    npm: 12.2.1',
+        '  - node: 26.13.0',
+      ],
+    });
+
+    const problems = nodeCoverageProblems(legsOfCi(workflow));
 
     expect(problems).toEqual([]);
   });

@@ -185,31 +185,21 @@ function byKey(_: string, value: unknown): unknown {
   );
 }
 
-/**
- * The legs of CI in their classes: the legs of one job with one `memory` value, which every other
- * matrix key either splits among legs (a `shard`) or repeats for each release of a tool (`npm`, `node`).
- */
-export function legsByClass(legs: readonly Leg[]): Map<string, Leg[]> {
-  const classes = new Map<string, Leg[]>();
-  for (const leg of legs) {
-    const { memory } = leg.matrix;
-    const key = memory === undefined ? leg.job : `${leg.job} ${memory}`;
-    classes.set(key, [...(classes.get(key) ?? []), leg]);
-  }
-  return classes;
+/** The legs of CI by their run. */
+export function runsOf(legs: readonly Leg[]): Map<string, Leg[]> {
+  return groupedBy(legs, 'run');
 }
 
-/** The legs of one run together: those of the same job whose matrices match but for the keys `apart`, which split a run among legs or repeat it. */
-export function legsMatchingBut(
-  legs: readonly Leg[],
-  apart: readonly string[],
-): Map<string, Leg[]> {
+/** The legs of CI by their class. */
+export function classesOf(legs: readonly Leg[]): Map<string, Leg[]> {
+  return groupedBy(legs, 'class');
+}
+
+/** The legs by the name of their run or their class. */
+function groupedBy(legs: readonly Leg[], name: 'run' | 'class'): Map<string, Leg[]> {
   const groups = new Map<string, Leg[]>();
   for (const leg of legs) {
-    const matrix = Object.entries(leg.matrix).filter(([key]) => !apart.includes(key));
-    const key =
-      matrix.length === 0 ? leg.job : `${leg.job} ${JSON.stringify(Object.fromEntries(matrix))}`;
-    groups.set(key, [...(groups.get(key) ?? []), leg]);
+    groups.set(leg[name], [...(groups.get(leg[name]) ?? []), leg]);
   }
   return groups;
 }
