@@ -1,5 +1,20 @@
 # @cf-loom/messaging
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 3ea08d1: Every package declares in `engines.node` a caret at each Node release it is tested on, `^24.16.0 || ^26.15.0`, instead of `>=24`: npm warns when another Node installs it and refuses under `engine-strict`. CI runs every test on each of the two releases, and the README promises TypeScript `~7.0.2`, the release cf-loom is built and tested with, instead of any TypeScript 7.
+
+### Patch Changes
+
+- 607b38a: A name, a key or an id in a line a library or the CLI writes is one item, whatever it holds: a text from outside cf-loom in a list, a record or a path stands as itself when made of ASCII letters, digits and `_ @ / $ . : + ~ -`, the item class, and no bare `and` or `or` (a key of a path, whose keys a dot separates, when made of `_ @ / $ -`), and as JSON otherwise, so `"a, b" and c` reads as two names where `a, b and c` read as three. A site in a line stands the same way: an Endpoint's identity as itself when its method is of the item class and its path is a `/` followed by the item class and `{}`, a Message Version's identity as an item does, either as JSON otherwise (`endpoints."GET /a, b" (x)`), so a list of sites never reads as more sites than it holds; every valid Contract's sites keep their bytes. This holds for the keys of a Qualifier its schema strips, the Root exports of a file that exports more than one Root (`exports more than one Root: "a, b", c and "x y"`), the package names and origins of a code declared twice, of a Definitions Package or Contract Package two packages export, and of a package with no version, the Messages a `CloseAbortedError` hands back, a Message Handler's console line and what `settled()` rejects with, the Fact id of a `MessageNotSentError`, the params of a decoded Snapshot, the two Endpoints of an OpenAPI path that names a param twice (`"DELETE /orders/{}" and "GET /orders/{}"`), and the filters and priority groups of a Durable consumer. An Issue's path and a decoded Snapshot's location write each key as one item too: `body.items.0."a.b"."c d"`, `endpoints."GET /orders/{}".name`, where a key with a dot or a space ran into the keys around it. A Qualifier whose schema strips several keys is one failure for each key, at its place in the Qualifier, `endpoints.GET /orders (listOrders) guards[0].qualifier."a, b".c`, where it was one failure listing them with dotted paths; a code declared twice by one source is told `the Contract twice` and `the Contract 3 times`, where it was `the Contract, twice`, so the comma no longer breaks the list. A Fact id or Broker message id with a space no longer reads as several words in a Fault line.
+- Updated dependencies [607b38a]
+- Updated dependencies [f3617f6]
+- Updated dependencies [3ea08d1]
+  - @cf-loom/contract@1.0.0-rc.5
+  - @cf-loom/handlers@1.0.0-rc.5
+
 ## 1.0.0-rc.4
 
 ### Major Changes
