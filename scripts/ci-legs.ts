@@ -95,6 +95,18 @@ export type Leg = {
   readonly commands: Command[];
 };
 
+/** The matrix keys that name the release of a tool, on each of which a class runs once. */
+export const toolKeys = ['node', 'npm'] as const;
+
+/** A matrix key that names the release of a tool. */
+export type ToolKey = (typeof toolKeys)[number];
+
+/** The release of `tool` a leg runs on, if its matrix names one: the value as written, or the `version` of a mapping. */
+export function releaseOf(leg: Leg, tool: ToolKey): unknown {
+  const value = leg.matrix[tool];
+  return typeof value === 'object' && value !== null ? Reflect.get(value, 'version') : value;
+}
+
 /** The jobs of a workflow, as far as this reader reads them. */
 type Jobs = Record<
   string,

@@ -3,7 +3,7 @@ import { glob } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
-import { type Leg, legsMatchingBut, legsOfCi } from './ci-legs.ts';
+import { type Leg, legsMatchingBut, legsOfCi, releaseOf, type ToolKey } from './ci-legs.ts';
 
 const root = join(import.meta.dirname, '..');
 
@@ -12,7 +12,11 @@ const root = join(import.meta.dirname, '..');
  * maintainers call compatible with it: a caret for npm and Node, which follow semver, and a tilde
  * for TypeScript, whose minors may break.
  */
-const widenings = { node: '^', npm: '^', typescript: '~' } as const;
+const widenings: Readonly<Record<ToolKey | 'typescript', '^' | '~'>> = {
+  node: '^',
+  npm: '^',
+  typescript: '~',
+};
 
 type Tool = keyof typeof widenings;
 
@@ -48,15 +52,13 @@ type Statements = {
   readonly cliReadme: string;
 };
 
-/** The releases of `key` the legs of CI name, one for each leg that names one: the value as the matrix writes it, or the `version` of a mapping. */
-function releasesOf(legs: readonly Leg[], key: string): unknown[] {
+/** The releases of `tool` the legs of CI name, one for each leg that names one. */
+function releasesOf(legs: readonly Leg[], tool: ToolKey): unknown[] {
   const releases: unknown[] = [];
-  for (const { matrix } of legs) {
-    const value = matrix[key];
-    if (value !== undefined) {
-      releases.push(
-        typeof value === 'object' && value !== null ? Reflect.get(value, 'version') : value,
-      );
+  for (const leg of legs) {
+    const release = releaseOf(leg, tool);
+    if (release !== undefined) {
+      releases.push(release);
     }
   }
   return releases;
@@ -153,16 +155,15 @@ function typescriptProblems({ workspace, readme }: Statements): string[] {
  */
 function nodeCoverageProblems(legs: readonly Leg[]): string[] {
   const problems: string[] = [];
-  for (const { job, matrix } of legs) {
-    const { node } = matrix;
-    if (node === undefined) {
-      problems.push(`a leg of ${job} names no node release: ${JSON.stringify(matrix)}`);
+  for (const leg of legs) {
+    if (releaseOf(leg, 'node') === undefined) {
+      problems.push(`a leg of ${leg.job} names no node release: ${JSON.stringify(leg.matrix)}`);
     }
   }
   const releases = [...new Set(releasesOf(legs, 'node'))];
   for (const [key, run] of legsMatchingBut(legs, ['node', 'shard'])) {
     const missing = releases.filter(
-      (release) => !run.some(({ matrix: { node } }) => node === release),
+      (release) => !run.some((leg) => releaseOf(leg, 'node') === release),
     );
     if (missing.length > 0) {
       problems.push(`the legs of ${key} do not run on node ${missing.join(', ')}`);
@@ -415,6 +416,29 @@ describe('the Node releases cf-loom supports', () => {
     const problems = nodeCoverageProblems(legsOfCi(workflow));
 
     expect(problems).toEqual(['the legs of cli-npm {"npm":"11.13.0"} do not run on node 26.13.0']);
+  });
+
+  it('a Node release written as a mapping is read by its version, in the range and in the coverage check', () => {
+    const nodeMappings = [
+      'node:',
+      '  - version: 24.16.0',
+      '    sha256: aa',
+      '  - version: 26.13.0',
+      '    sha256: bb',
+    ];
+    const repository = aRepository({
+      workflow: aWorkflow({
+        checkMatrix: ['memory: [light]', ...nodeMappings],
+        cliNpmMatrix: [...nodeMappings, 'npm: [11.13.0, 12.2.1]'],
+      }),
+    });
+
+    const problems = [
+      ...nodeProblems(repository),
+      ...nodeCoverageProblems(legsOfCi(repository.workflow)),
+    ];
+
+    expect(problems).toEqual([]);
   });
 
   it('a .node-version that is not among the Node releases CI tests fails', () => {
