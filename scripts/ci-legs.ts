@@ -112,7 +112,7 @@ export type Leg = {
   readonly class: string;
 };
 
-/** The matrix keys that name the release of a tool, on each of which a class runs once. */
+/** The matrix keys that name the release of a tool, on each of which a class of legs runs once. */
 export const toolKeys = ['node', 'npm'] as const;
 
 /** A matrix key that names the release of a tool. */
