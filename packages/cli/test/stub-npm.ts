@@ -17,3 +17,26 @@ export function anNpmPathWith(folder: string, script: string): string {
 export function aStubNpm(lab: Lab, body: string): string {
   return anNpmPathWith(lab.aFolder(), `#!/bin/sh\n${body}\n`);
 }
+
+/**
+ * The PATH that finds, first, an `npm` that runs the developer's npm and, when it publishes, prints
+ * instead what the JavaScript expression `printing` gives of `report`, the report npm printed.
+ */
+export function anNpmRewritingPublish(lab: Lab, printing: string): string {
+  const script = [
+    '#!/usr/bin/env node',
+    "const { spawnSync } = require('node:child_process');",
+    'const args = process.argv.slice(2);',
+    `const env = { ...process.env, PATH: ${JSON.stringify(inheritedPath)} };`,
+    "const stdio = ['inherit', 'pipe', 'inherit'];",
+    "const ran = spawnSync('npm', args, { env, stdio, encoding: 'utf8' });",
+    "if (args[0] !== 'publish' || ran.status !== 0) {",
+    '  process.stdout.write(ran.stdout);',
+    '  process.exit(ran.status ?? 1);',
+    '}',
+    'const printed = JSON.parse(ran.stdout);',
+    "const report = typeof printed.integrity === 'string' ? printed : Object.values(printed)[0];",
+    `process.stdout.write(JSON.stringify(${printing}));`,
+  ].join('\n');
+  return anNpmPathWith(lab.aFolder(), script);
+}

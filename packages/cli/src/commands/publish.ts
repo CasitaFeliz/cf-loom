@@ -87,6 +87,9 @@ async function putExit(run: Run, { prepared, checked, derived, mode }: Ready): P
     case 'published': {
       const published = `Published ${checked.packageName}@${derived.version}`;
       run.report({ lines: [published], fields: { published: true } });
+      if (put.otherBytes !== undefined) {
+        return { status: 3, stdout: [], stderr: [put.otherBytes, ...left] };
+      }
       return { status: 0, stdout: [], stderr: left };
     }
     case 'built': {
