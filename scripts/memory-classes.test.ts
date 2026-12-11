@@ -491,6 +491,61 @@ describe("the classes of CI's legs", () => {
     ]);
   });
 
+  test('a matrix with an exclude is refused, since its legs would not be read', () => {
+    const workflow = `jobs:
+  check:
+    strategy:
+      matrix:
+        memory: [light, heavy]
+        exclude:
+          - memory: heavy
+    steps:
+      - run: pnpm vitest run
+`;
+
+    const reading = () => classesOfCi(workflow);
+
+    expect(reading).toThrow('The matrix has an exclude, which this reader does not expand.');
+  });
+
+  test('an include entry that extends a combination of the lists is refused, since its legs would not be read', () => {
+    const workflow = `jobs:
+  check:
+    strategy:
+      matrix:
+        memory: [light]
+        include:
+          - memory: light
+            shard: 1/2
+    steps:
+      - run: pnpm vitest run
+`;
+
+    const reading = () => classesOfCi(workflow);
+
+    expect(reading).toThrow(
+      'An include entry extends a combination of the lists, which this reader does not expand: {"memory":"light","shard":"1/2"}',
+    );
+  });
+
+  test("a step's if that is no test of the matrix is refused, since its legs would not be read", () => {
+    const workflow = `jobs:
+  check:
+    strategy:
+      matrix:
+        memory: [light]
+    steps:
+      - if: github.event_name == 'pull_request'
+        run: pnpm vitest run
+`;
+
+    const reading = () => classesOfCi(workflow);
+
+    expect(reading).toThrow(
+      "The condition of a vitest step is no test of the matrix: github.event_name == 'pull_request'",
+    );
+  });
+
   test('a job that runs Vitest with no matrix is refused, since its legs would not be read', () => {
     const workflow = `jobs:
   light:
