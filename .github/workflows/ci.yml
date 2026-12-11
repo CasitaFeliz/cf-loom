@@ -15,9 +15,9 @@ jobs:
   # The checks run on GitHub-hosted runners, free for a public repository. The CasitaFeliz org's self-hosted orb runners
   # take no public repository: they would run a fork's pull request on the org's machines.
   # The legs are the test classes of CLAUDE.md's Repository, so a leg's processes fit one runner's memory.
-  # A class is the legs of one `memory` value, run once on each Node release the matrix lists: their carets are engines.node
-  # of every package, and scripts/tested-releases.test.ts checks that they agree. The entries of `include` name their `node`
-  # too, since GitHub adds an entry whose `memory` is not in the list without the list's keys.
+  # Each class of legs (CLAUDE.md's Repository) runs on each Node release the matrix lists: their carets are engines.node
+  # of every package, and scripts/tested-releases.test.ts checks that they agree. Each entry of `include` names its `node`,
+  # since GitHub adds an entry whose `memory` is not in the list as a new combination, without the list's keys.
   check:
     runs-on: ubuntu-latest
     strategy:
