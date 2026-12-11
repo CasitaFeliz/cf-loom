@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { inheritedPath } from './npm-environment.ts';
 import { anNpmPathWith } from './stub-npm.ts';
 
-/** A call the recording npm got: its arguments, and the SHA-512 (hex) of the file it was asked to `publish`. */
+/** A call the recording npm got: its arguments, and the SHA-512 (hex) of the tarball a `pack --pack-destination` wrote there. */
 export type RecordedNpmCall = {
   readonly args: readonly string[];
-  readonly publishedSha512: string | null;
+  readonly packedSha512: string | null;
 };
 
 /** An `npm` that records its calls, the PATH that finds it before the real one, and the variable it reads. */
@@ -21,17 +21,20 @@ const callsVariable = 'CF_LOOM_NPM_CALLS';
 
 const script = [
   '#!/usr/bin/env node',
-  "const { appendFileSync, readFileSync, statSync } = require('node:fs');",
+  "const { appendFileSync, readdirSync, readFileSync } = require('node:fs');",
+  "const { join } = require('node:path');",
   "const { createHash } = require('node:crypto');",
   "const { spawnSync } = require('node:child_process');",
   'const args = process.argv.slice(2);',
-  "const file = args[0] === 'publish' ? args[1] : undefined;",
-  'const isFile = file !== undefined && statSync(file).isFile();',
-  'const bytes = isFile ? readFileSync(file) : undefined;',
-  "const sha = bytes === undefined ? null : createHash('sha512').update(bytes).digest('hex');",
-  `appendFileSync(process.env.${callsVariable}, JSON.stringify({ args, publishedSha512: sha }) + '\\n');`,
+  "const at = args.indexOf('--pack-destination');",
+  "const destination = args[0] === 'pack' && at !== -1 ? args[at + 1] : undefined;",
+  'const before = destination === undefined ? [] : readdirSync(destination);',
   `const real = { ...process.env, PATH: ${JSON.stringify(inheritedPath)} };`,
   "const ran = spawnSync('npm', args, { stdio: 'inherit', env: real });",
+  'const added = destination === undefined ? [] : readdirSync(destination).filter((name) => !before.includes(name));',
+  'const bytes = added.length === 1 ? readFileSync(join(destination, added[0])) : undefined;',
+  "const sha = bytes === undefined ? null : createHash('sha512').update(bytes).digest('hex');",
+  `appendFileSync(process.env.${callsVariable}, JSON.stringify({ args, packedSha512: sha }) + '\\n');`,
   'process.exit(ran.status ?? 1);',
 ].join('\n');
 

@@ -32,11 +32,11 @@ import { bin, cfLoomWith } from '../test/cf-loom-run.ts';
 import { type Registry, type RegistryOptions, tarballPathOf } from '../test/fake-registry.ts';
 import { defaultLoginTo, loginTo, token } from '../test/npm-environment.ts';
 import { type Lab, test } from '../test/npm-lab.ts';
-import { anNpmRecording } from '../test/npm-recording.ts';
+import { anNpmRecording, type RecordingNpm } from '../test/npm-recording.ts';
 import { installedPayments, paymentsSource, paymentsSpecifier } from '../test/payments-package.ts';
 import { ordersPackage } from '../test/published-snapshot.ts';
 import { aVersion, type ServedVersion } from '../test/served-version.ts';
-import { aStubNpm, developersNpm } from '../test/stub-npm.ts';
+import { anNpmRewritingPublish, aStubNpm, developersNpm } from '../test/stub-npm.ts';
 import { entriesOf } from '../test/tarball.ts';
 import { usage } from '../test/usage.ts';
 import { peerRangesOf } from './internal/index.ts';
@@ -5570,6 +5570,62 @@ function publishedAgainst(lab: Lab, changed: Checkable, ...args: string[]) {
   return ranAgainst(lab, changed, 'publish', ...args);
 }
 
+/** The three kinds of package `publish` puts, each as its project's files. */
+const publishedKinds = [
+  ['a Service', aRoot()],
+  ['an Application', anApplicationRoot],
+  ['a Definitions Package', aBuiltDefinitions()],
+] as const;
+
+/** Runs `publish` with an npm that records its calls, against an empty registry, with the login of the lab. */
+async function publishedRecording(lab: Lab, project: string) {
+  const registry = await lab.aRegistry({});
+  const recording = anNpmRecording(lab.aFolder());
+  const userConfig = loginTo(registry);
+  const env = { ...lab.anNpmEnvironment({ userConfig, path: recording.path }), ...recording.env };
+  const ran = await cfLoomWith(project, env, 'publish');
+  return { ran, registry, recording, env };
+}
+
+/** The SHA-512 (hex) of each tarball `publish` packed into a folder, as the recording npm read it. */
+function packedSha512sOf(recording: RecordingNpm): readonly (string | null)[] {
+  const packs = recording.calls().filter(({ args }) => args[0] === 'pack');
+  return packs
+    .filter(({ args }) => !args.includes('--dry-run'))
+    .map(({ packedSha512 }) => packedSha512);
+}
+
+/** The SHA-512 (hex) of the tarball of the one version npm put to the registry. */
+function storedSha512Of(registry: Registry): string {
+  return createHash('sha512').update(registry.published[0]!.tarball).digest('hex');
+}
+
+/** The line of a publish whose folder npm packed into other bytes than publish read: the digest npm put, if any, and the one read. */
+const mismatchLine =
+  /^npm publish @org\/definitions@1\.0\.0 printed the integrity (?:sha512-([A-Za-z0-9+/]{86}==)|no sha512 digest), not sha512-([A-Za-z0-9+/]{86}==) of the tarball publish read: @org\/definitions@1\.0\.0 is published with bytes cf-loom did not read\n$/;
+
+/** The sha1 and sha512 digests (base64) of bytes no package holds. */
+const sha1OfOther = createHash('sha1').update('other').digest('base64');
+const sha512OfOther = createHash('sha512').update('other').digest('base64');
+
+/** The sha512 digest (base64) of the tarball of the one version npm put to the registry. */
+function storedDigestOf(registry: Registry): string {
+  return createHash('sha512').update(registry.published[0]!.tarball).digest('base64');
+}
+
+/** The PATH of an `npm` that prints what is given for `publish`, putting nothing, and runs the developer's npm for every other call. */
+function aStubNpmPrintingForPublish(lab: Lab, printed: string): string {
+  const file = join(lab.aFolder(), 'printed');
+  writeFileSync(file, printed);
+  return aStubNpm(lab, `if [ "$1" = publish ]; then cat '${file}'; exit 0; fi\n${developersNpm}`);
+}
+
+/** The PATH of an `npm` that writes a README into the folder it is to publish, then runs the developer's npm. */
+function aStubNpmChangingThePublishedFolder(lab: Lab): string {
+  const changing = `if [ "$1" = publish ]; then echo '# Changed' > "$2/README.md"; fi`;
+  return aStubNpm(lab, `${changing}\n${developersNpm}`);
+}
+
 /** What npm put to the registry, without the bytes of the tarballs. */
 function putsOf(registry: Registry) {
   return registry.published.map(({ name, version, distTags }) => ({ name, version, distTags }));
@@ -7724,31 +7780,198 @@ describe.concurrent('cf-loom publish', () => {
     },
   );
 
-  test('publish packs the staged package once and gives npm that tarball, whose bytes the registry stores and check then reads as the Baseline', async ({
+  test.for(
+    publishedKinds.flatMap(([kind, files]) =>
+      ['allow-file=root', 'allow-file=none'].map((setting) => [kind, setting, files] as const),
+    ),
+  )(
+    'publish puts %s under %s in the project’s .npmrc, and the registry stores the bytes publish read',
+    async ([, setting, files], { lab }) => {
+      const project = await aGeneratedProject(lab, { ...files, '.npmrc': `${setting}\n` });
+
+      const { ran, registry, recording } = await publishedRecording(lab, project);
+
+      expect(ran).toMatchObject({ status: 0, stderr: '' });
+      expect(putRequestsOf(registry)).toHaveLength(1);
+      expect(packedSha512sOf(recording)).toEqual([storedSha512Of(registry)]);
+    },
+  );
+
+  test.for([
+    ['allow-directory=root', 'allow-directory=root\n'],
+    ['allow-directory=none', 'allow-directory=none\n'],
+    ['workspaces=true with allow-file=none', 'workspaces=true\nallow-file=none\n'],
+  ] as const)(
+    'publish of a Definitions Package under %s in the project’s .npmrc puts it',
+    async ([, npmrc], { lab }) => {
+      const project = await aGeneratedProject(lab, { ...aBuiltDefinitions(), '.npmrc': npmrc });
+
+      const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+      expect(ran).toMatchObject({ status: 0, stderr: '' });
+      expect(putsOf(registry)).toEqual([
+        { name: '@org/definitions', version: '1.0.0', distTags: { latest: '1.0.0' } },
+      ]);
+    },
+  );
+
+  test('under allow-file=none and allow-directory=none, a second publish reads the first as its Baseline and puts the next version, and check reads it', async ({
+    lab,
+  }) => {
+    const npmrc = 'allow-file=none\nallow-directory=none\n';
+    const project = await aGeneratedProject(lab, { ...aBuiltDefinitions(), '.npmrc': npmrc });
+    const registry = await lab.aRegistry({});
+    const env = lab.anNpmEnvironment({ userConfig: loginTo(registry) });
+    await cfLoomWith(project, env, 'publish');
+
+    const second = await cfLoomWith(project, env, 'publish', '--force');
+    const checked = await cfLoomWith(project, env, 'check');
+
+    expect(second).toMatchObject({ status: 0, stderr: '' });
+    expect(putsOf(registry).map(({ version }) => version)).toEqual(['1.0.0', '1.0.1']);
+    expect(checked).toMatchObject({ status: 0, stderr: '' });
+    expect(checked.stdout).toContain('Checked against @org/definitions@1.0.1');
+  });
+
+  test('publish packs the staged folder once, reads that tarball, and gives npm the folder, whose tarball the registry stores with the bytes publish read, which check then reads as the Baseline', async ({
     lab,
   }) => {
     const project = await aGeneratedProject(lab, aBuiltDefinitions());
-    const registry = await lab.aRegistry({});
-    const recording = anNpmRecording(lab.aFolder());
-    const userConfig = loginTo(registry);
-    const env = { ...lab.anNpmEnvironment({ userConfig, path: recording.path }), ...recording.env };
 
-    const ran = await cfLoomWith(project, env, 'publish');
+    const { ran, registry, recording, env } = await publishedRecording(lab, project);
 
     expect(ran).toMatchObject({ status: 0, stderr: '' });
     const calls = recording.calls().filter(({ args }) => !args.includes('--dry-run'));
     const packs = calls.filter(({ args }) => args[0] === 'pack');
     const [publish] = calls.filter(({ args }) => args[0] === 'publish');
     expect(packs).toHaveLength(1);
+    const folder = packs[0]!.args[1]!;
     const destination = packs[0]!.args[packs[0]!.args.indexOf('--pack-destination') + 1]!;
-    expect(dirname(publish!.args[1]!)).toBe(destination);
-    expect(publish!.args[1]).toMatch(/\.tgz$/);
-    const stored = createHash('sha512').update(registry.published[0]!.tarball).digest('hex');
-    expect(publish!.publishedSha512).toBe(stored);
+    expect(publish!.args[1]).toBe(folder);
+    expect(relative(folder, destination)).toMatch(/^\.\./);
+    expect(packs[0]!.packedSha512).toBe(storedSha512Of(registry));
     const checked = await cfLoomWith(project, env, 'check');
     expect(checked).toMatchObject({ status: 0, stderr: '' });
     expect(checked.stdout).toContain('Checked against @org/definitions@1.0.0');
   });
+
+  test('a folder changed after publish read its tarball is published with exit 3, and the line names the integrity npm put and the one publish read', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const registry = await lab.aRegistry({});
+    const path = aStubNpmChangingThePublishedFolder(lab);
+    const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+    const ran = await cfLoomWith(project, env, 'publish');
+    const rerun = await cfLoomWith(project, env, 'publish');
+
+    expect(ran.status).toBe(3);
+    expect(ran.stdout.split('\n').at(-2)).toBe('Published @org/definitions@1.0.0');
+    expect(putRequestsOf(registry)).toHaveLength(1);
+    const [, put, read] = mismatchLine.exec(ran.stderr) ?? [];
+    expect(put).toBe(storedDigestOf(registry));
+    expect(read).toMatch(/^[A-Za-z0-9+/]{86}==$/);
+    expect(read).not.toBe(put);
+    expect(rerun).toMatchObject({ status: 0, stderr: '' });
+    expect(rerun.stdout).toContain(`${nothingToPublish('@org/definitions@1.0.0')}; --force`);
+  });
+
+  test.for([
+    ['nothing', '', 'nothing'],
+    ['{}', '{}', '{}'],
+    ['[]', '[]', '[]'],
+    ['7', '7', '7'],
+    ['null', 'null', 'null'],
+    ['an integrity alone', '"sha512-x"', '"sha512-x"'],
+    ['an integrity that is no text', '{"integrity":7}', '{"integrity":7}'],
+    [
+      'two keyed reports',
+      '{"a":{"integrity":"sha512-x"},"b":{"integrity":"sha512-x"}}',
+      '{"a":{"integrity":"sha512-x"},"b":{"integrity":"sha512-x"}}',
+    ],
+  ] as const)(
+    'npm publish printing %s fails publish with what it printed',
+    async ([, printed, excerpt], { lab }) => {
+      const project = await aGeneratedProject(lab, aBuiltDefinitions());
+      const registry = await lab.aRegistry({});
+      const path = aStubNpmPrintingForPublish(lab, printed);
+      const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+      const ran = await cfLoomWith(project, env, 'publish');
+
+      const line = `npm publish @org/definitions@1.0.0 printed ${excerpt}, not the report of one published package`;
+      expect(ran).toEqual({
+        status: 3,
+        stdout: `${neverPublished(registry, '@org/definitions')}\n`,
+        stderr: `${line}\n`,
+      });
+    },
+  );
+
+  test('npm publish printing no JSON fails publish with what it printed', async ({ lab }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const registry = await lab.aRegistry({});
+    const path = aStubNpmPrintingForPublish(lab, 'published, I think');
+    const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+    const ran = await cfLoomWith(project, env, 'publish');
+
+    expect(ran).toEqual({
+      status: 3,
+      stdout: `${neverPublished(registry, '@org/definitions')}\n`,
+      stderr: 'npm publish @org/definitions@1.0.0 printed no JSON: published, I think\n',
+    });
+  });
+
+  test.for([
+    ['lists only a sha1 hash', `sha1-${sha1OfOther}`, 'no sha512 digest'],
+    ['is empty', '', 'no sha512 digest'],
+    ['is the sha512 of other bytes', `sha512-${sha512OfOther}`, `sha512-${sha512OfOther}`],
+    [
+      'lists 1 MiB of sha512 hashes of other bytes',
+      `sha512-${sha512OfOther} `.repeat(11_000),
+      `sha512-${sha512OfOther}`,
+    ],
+  ] as const)(
+    'npm publish printing an integrity that %s is published with exit 3, naming both',
+    async ([, integrity, named], { lab }) => {
+      const project = await aGeneratedProject(lab, aBuiltDefinitions());
+      const registry = await lab.aRegistry({});
+      const path = aStubNpmPrintingForPublish(lab, JSON.stringify({ integrity }));
+      const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+      const ran = await cfLoomWith(project, env, 'publish');
+
+      expect(ran.status).toBe(3);
+      expect(ran.stdout.split('\n').at(-2)).toBe('Published @org/definitions@1.0.0');
+      const [whole, put] = mismatchLine.exec(ran.stderr) ?? [];
+      expect(whole).toBe(ran.stderr);
+      expect(put === undefined ? 'no sha512 digest' : `sha512-${put}`).toBe(named);
+    },
+  );
+
+  test.for([
+    ['among two hashes', `{ ...report, integrity: 'sha1-${sha1OfOther} ' + report.integrity }`],
+    ['with options', "{ ...report, integrity: report.integrity + '?size=1' }"],
+    ['in a report keyed by the name integrity', '{ integrity: report }'],
+    ['in a report keyed by ***', "{ '***': report }"],
+  ] as const)(
+    'npm publish printing the digest publish read %s publishes with exit 0',
+    async ([, printing], { lab }) => {
+      const project = await aGeneratedProject(lab, aBuiltDefinitions());
+      const registry = await lab.aRegistry({});
+      const sha1 = `const sha1 = '${sha1OfOther}';`;
+      const path = anNpmRewritingPublish(lab, `(() => { ${sha1} return ${printing}; })()`);
+      const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+      const ran = await cfLoomWith(project, env, 'publish');
+
+      expect(ran).toMatchObject({ status: 0, stderr: '' });
+      expect(ran.stdout.split('\n').at(-2)).toBe('Published @org/definitions@1.0.0');
+      expect(putRequestsOf(registry)).toHaveLength(1);
+    },
+  );
 
   test('a Definitions Package’s publishConfig.registry still decides where its version is put', async ({
     lab,
@@ -8356,6 +8579,26 @@ describe.concurrent('cf-loom publish --json', () => {
       changes: [expect.objectContaining({ verdict: 'refused' })],
       version: null,
       published: false,
+    });
+  });
+
+  test('a folder changed after publish read its tarball keeps published true beside the error', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const registry = await lab.aRegistry({});
+    const path = aStubNpmChangingThePublishedFolder(lab);
+    const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+    const ran = await cfLoomWith(project, env, 'publish', '--json');
+
+    expect(ran.status).toBe(3);
+    expect(ran.stderr).toMatch(mismatchLine);
+    expect(documentOf(ran)).toMatchObject({
+      status: 3,
+      errors: [ran.stderr.trimEnd()],
+      version: '1.0.0',
+      published: true,
     });
   });
 
