@@ -4,18 +4,29 @@ import { parse } from 'yaml';
 /** A `vitest run` as a step writes it: through `pnpm vitest`, or through `node` on Vitest's own file, as `cli-npm` does to keep pnpm's Node folder off its `PATH`. */
 const vitestRun = /\bvitest(?:\.mjs)? run\b/;
 
-/** A `vitest run` command: the `--project` filters it passes, and the `--shard` it passes, if any. */
-export type Command = { readonly filters: readonly string[]; readonly shard: string | undefined };
+/** A `vitest run` command: the `--project` filters it passes, the `--shard` it passes, if any, and the matrix keys that `--shard` reads. */
+export type Command = {
+  readonly filters: readonly string[];
+  readonly shard: string | undefined;
+  readonly shardKeys: readonly string[];
+};
 
-/** The value of an option in `command`, quoted or not, with each `${{ matrix.<key> }}` put in. */
-function optionOf(
+/** A `${{ matrix.<key> }}` in a step's text. */
+const matrixValue = /\$\{\{\s*matrix\.(\w+)\s*\}\}/g;
+
+/** The `--shard` of `command`, quoted or not, with each `${{ matrix.<key> }}` put in, and the keys it reads. */
+function shardOf(
   command: string,
-  option: string,
   matrix: Readonly<Record<string, unknown>>,
-): string | undefined {
-  const found = command.match(new RegExp(`--${option}[= ]\\s*(?:'([^']*)'|"([^"]*)"|(\\S+))`));
-  const value = found?.[1] ?? found?.[2] ?? found?.[3];
-  return value?.replace(/\$\{\{\s*matrix\.(\w+)\s*\}\}/g, (_, key) => String(matrix[key] ?? ''));
+): Pick<Command, 'shard' | 'shardKeys'> {
+  const found = command.match(/--shard[= ]\s*(?:'([^']*)'|"([^"]*)"|(\S+))/);
+  const written = found?.[1] ?? found?.[2] ?? found?.[3];
+  if (written === undefined) {
+    return { shard: undefined, shardKeys: [] };
+  }
+  const shardKeys = [...written.matchAll(matrixValue)].map(([, key]) => key ?? '');
+  const shard = written.replace(matrixValue, (_, key) => String(matrix[key] ?? ''));
+  return { shard, shardKeys };
 }
 
 /** Every `vitest run` command in `text`, one for each line it stands on, in the order they stand. */
@@ -31,7 +42,7 @@ export function commandsIn(
       const filters = [...command.matchAll(/--project\s+(?:'([^']*)'|"([^"]*)"|(\S+))/g)];
       commands.push({
         filters: filters.map(([, single, double, bare]) => single ?? double ?? bare ?? ''),
-        shard: optionOf(command, 'shard', matrix),
+        ...shardOf(command, matrix),
       });
     }
   }
@@ -88,11 +99,17 @@ function runsFor(condition: unknown, matrix: Readonly<Record<string, unknown>>):
   });
 }
 
-/** One leg of a job of CI: the job's name, the values of its matrix as the workflow writes them, and the `vitest run` commands of the steps that run for them. */
+/**
+ * One leg of a job of CI: the job's name, the values of its matrix as the workflow writes them, the
+ * `vitest run` commands of the steps that run for them, and the names of its run and its class
+ * ([CLAUDE.md](../CLAUDE.md#repository) defines them).
+ */
 export type Leg = {
   readonly job: string;
   readonly matrix: Readonly<Record<string, unknown>>;
   readonly commands: Command[];
+  readonly run: string;
+  readonly class: string;
 };
 
 /** The matrix keys that name the release of a tool, on each of which a class runs once. */
@@ -130,10 +147,42 @@ export function legsOfCi(workflow: string): Leg[] {
       const commands = vitestSteps
         .filter((step) => runsFor(step.if, matrix))
         .flatMap((step) => commandsIn(String(step.run), matrix));
-      legs.push({ job, matrix, commands });
+      legs.push(legOf(job, matrix, commands));
     }
   }
   return legs;
+}
+
+/** The leg of `job` that runs `commands` for `matrix`, named for its run and its class. */
+function legOf(job: string, matrix: Readonly<Record<string, unknown>>, commands: Command[]): Leg {
+  const shardKeys = commands.flatMap((command) => command.shardKeys);
+  return {
+    job,
+    matrix,
+    commands,
+    run: nameOf(job, matrix, shardKeys),
+    class: nameOf(job, matrix, [...shardKeys, ...toolKeys]),
+  };
+}
+
+/** The name of a group of legs of `job`: the job, then its matrix values but those of the keys `apart`. */
+function nameOf(
+  job: string,
+  matrix: Readonly<Record<string, unknown>>,
+  apart: readonly string[],
+): string {
+  const kept = Object.entries(matrix).filter(([key]) => !apart.includes(key));
+  return kept.length === 0 ? job : `${job} ${JSON.stringify(Object.fromEntries(kept), byKey)}`;
+}
+
+/** Writes each mapping with its keys sorted, so a name does not depend on the order the workflow writes them in. */
+function byKey(_: string, value: unknown): unknown {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value).sort(([left], [right]) => (left < right ? -1 : 1)),
+  );
 }
 
 /**
