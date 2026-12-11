@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { glob } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parse } from 'yaml';
+import { parse, stringify } from 'yaml';
 import { classesOf, type Leg, legsOfCi, releaseOf, type ToolKey, toolKeys } from './ci-legs.ts';
 
 const root = join(import.meta.dirname, '..');
@@ -268,6 +268,121 @@ const aRepository = (changes: Partial<Statements> = {}): Statements => ({
   ...changes,
 });
 
+/** A leg of the coverage pool, as the generator's tuple: its job, its memory class if any, its Node release, its npm release if any, and its shard if any. */
+type PoolLeg = {
+  readonly job: 'check' | 'cli-npm';
+  readonly memory?: 'light' | 'growth';
+  readonly node: string;
+  readonly npm?: string;
+  readonly shard?: string;
+};
+
+/** Every subset of `items`. */
+function subsetsOf<T>(items: readonly T[]): T[][] {
+  const subsets: T[][] = [[]];
+  for (const item of items) {
+    for (const subset of [...subsets]) {
+      subsets.push([...subset, item]);
+    }
+  }
+  return subsets;
+}
+
+/** The legs of three classes as CI writes them: light on two Node releases, growth on two Node releases in two shards, cli-npm on two Node releases with two npm releases. */
+function poolOfClasses(): PoolLeg[][] {
+  const nodes = ['24.16.0', '26.15.0'];
+  const light = nodes.map((node): PoolLeg => ({ job: 'check', memory: 'light', node }));
+  const growth = nodes.flatMap((node) =>
+    ['1/2', '2/2'].map((shard): PoolLeg => ({ job: 'check', memory: 'growth', node, shard })),
+  );
+  const cliNpm = nodes.flatMap((node) =>
+    ['11.13.0', '12.2.1'].map((npm): PoolLeg => ({ job: 'cli-npm', node, npm })),
+  );
+  return [light, growth, cliNpm];
+}
+
+/** How the pool writes a release of a tool: as it is, or as a mapping with its `version`, as ci.yml writes npm. */
+type ReleaseShape = 'plain' | 'mapping';
+
+/** A release written in `shape`. */
+function writtenAs(release: string, shape: ReleaseShape): unknown {
+  return shape === 'plain' ? release : { version: release, sha256: 'aa' };
+}
+
+/** A workflow whose two jobs hold `legs`, with each Node release and npm release written in the shape given, and the steps of ci.yml. */
+function workflowOfPool(
+  legs: readonly PoolLeg[],
+  shapes: { readonly node: ReleaseShape; readonly npm: ReleaseShape },
+): string {
+  const entryOf = ({ job: _, node, npm, ...kept }: PoolLeg) => ({
+    ...kept,
+    node: writtenAs(node, shapes.node),
+    ...(npm === undefined ? {} : { npm: writtenAs(npm, shapes.npm) }),
+  });
+  const include = (job: PoolLeg['job']) => legs.filter((leg) => leg.job === job).map(entryOf);
+  const check = {
+    strategy: { matrix: { include: include('check') } },
+    steps: [
+      { if: "matrix.memory == 'light'", run: "pnpm vitest run --project '!*-growth'" },
+      {
+        if: "matrix.memory == 'growth'",
+        run: `pnpm vitest run --project '*-growth' --shard='\${{ matrix.shard }}'`,
+      },
+    ],
+  };
+  const cliNpm = {
+    strategy: { matrix: { include: include('cli-npm') } },
+    steps: [{ run: 'node node_modules/vitest/vitest.mjs run --project @cf-loom/cli' }],
+  };
+  return stringify({ jobs: { check, 'cli-npm': cliNpm } }, { aliasDuplicateObjects: false });
+}
+
+/** The oracle: whether each class that `legs` hold runs every Node release named anywhere in them with each npm release the class names. */
+function coversEveryRelease(classes: readonly (readonly PoolLeg[])[]): boolean {
+  const nodes = new Set(classes.flat().map(({ node }) => node));
+  return classes.every((legs) => {
+    const npms = [...new Set(legs.map(({ npm }) => npm))];
+    return (
+      legs.length === 0 ||
+      [...nodes].every((node) =>
+        npms.every((npm) => legs.some((leg) => leg.node === node && leg.npm === npm)),
+      )
+    );
+  });
+}
+
+/** Every subset of the pool's legs, as the legs each class holds. */
+function subsetsOfPool(): PoolLeg[][][] {
+  let subsets: PoolLeg[][][] = [[]];
+  for (const legsOfClass of poolOfClasses()) {
+    subsets = subsets.flatMap((classes) =>
+      subsetsOf(legsOfClass).map((legs) => [...classes, legs]),
+    );
+  }
+  return subsets;
+}
+
+/** How the coverage check judges every subset of the pool, written in `shapes`: how many pass, and the first that the oracle judges otherwise. */
+function coverageAgainstOracle(shapes: {
+  readonly node: ReleaseShape;
+  readonly npm: ReleaseShape;
+}): {
+  passing: number;
+  mismatches: string[];
+} {
+  let passing = 0;
+  const mismatches: string[] = [];
+  for (const classes of subsetsOfPool()) {
+    const workflow = workflowOfPool(classes.flat(), shapes);
+    const passes = nodeCoverageProblems(legsOfCi(workflow)).length === 0;
+    passing += passes ? 1 : 0;
+    if (passes !== coversEveryRelease(classes) && mismatches.length < 3) {
+      mismatches.push(JSON.stringify(classes));
+    }
+  }
+  return { passing, mismatches };
+}
+
 describe('the Node releases cf-loom supports', () => {
   it("the Node releases CI tests are the ones every package's engines.node declares and the README quotes", async () => {
     const statements = await repositoryStatements();
@@ -479,6 +594,21 @@ describe('the Node releases cf-loom supports', () => {
     const problems = nodeCoverageProblems(legsOfCi(workflow));
 
     expect(problems).toEqual([]);
+  });
+
+  it("a class runs on every Node release with each release of its other tools exactly when the generator built it so, over every subset of three classes' legs, with node and npm written plain and as mappings", () => {
+    const shapes: ReleaseShape[] = ['plain', 'mapping'];
+
+    const judged = shapes.flatMap((node) =>
+      shapes.map((npm) => ({ node, npm, ...coverageAgainstOracle({ node, npm }) })),
+    );
+
+    expect(judged).toEqual([
+      { node: 'plain', npm: 'plain', passing: 142, mismatches: [] },
+      { node: 'plain', npm: 'mapping', passing: 142, mismatches: [] },
+      { node: 'mapping', npm: 'plain', passing: 142, mismatches: [] },
+      { node: 'mapping', npm: 'mapping', passing: 142, mismatches: [] },
+    ]);
   });
 
   it('a .node-version that is not among the Node releases CI tests fails', () => {
