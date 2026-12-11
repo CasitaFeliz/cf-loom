@@ -10,8 +10,8 @@ type HeldInit = RequestInit & { readonly signal: AbortSignal; readonly duplex?: 
 
 /**
  * A `Request` built on `init.signal` and held from it until that signal aborts or `release` runs, so
- * code that keeps only `request.signal` still sees it abort: undici's `Request` follows its signal
- * only while the `Request` itself is reachable.
+ * code that keeps only `request.signal` still sees it abort: undici's `Request` before 8.12.4
+ * follows its signal only while the `Request` itself is reachable.
  */
 export function heldRequestOf(input: Request | URL | string, init: HeldInit): HeldRequest {
   const request = new Request(input, init);

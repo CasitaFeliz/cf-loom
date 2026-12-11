@@ -8,11 +8,14 @@ function signalHeldFrom(source: AbortSignal): { signal: AbortSignal; ref: WeakRe
   return { signal: request.signal, ref: new WeakRef(request) };
 }
 
-/** As `signalHeldFrom`, its hold released at once. */
-function signalReleasedFrom(source: AbortSignal): { signal: AbortSignal; ref: WeakRef<Request> } {
+/** Weak references to a Request built on `source` and its signal, its hold released at once, keeping neither. */
+function refsReleasedFrom(source: AbortSignal): {
+  request: WeakRef<Request>;
+  signal: WeakRef<AbortSignal>;
+} {
   const { request, release } = heldRequestOf('http://127.0.0.1/', { signal: source });
   release();
-  return { signal: request.signal, ref: new WeakRef(request) };
+  return { request: new WeakRef(request), signal: new WeakRef(request.signal) };
 }
 
 describe('heldRequestOf', () => {
@@ -26,14 +29,13 @@ describe('heldRequestOf', () => {
     expect(signal.aborted).toBe(true);
   });
 
-  test('a released Request no longer follows its signal once collected, and nothing holds it', async () => {
+  test('release leaves nothing holding the Request or its signal', async () => {
     const source = new AbortController();
-    const { signal, ref } = signalReleasedFrom(source.signal);
+    const refs = refsReleasedFrom(source.signal);
 
     await collected();
-    source.abort();
 
-    expect(ref.deref()).toBeUndefined();
-    expect(signal.aborted).toBe(false);
+    expect(refs.request.deref()).toBeUndefined();
+    expect(refs.signal.deref()).toBeUndefined();
   });
 });
