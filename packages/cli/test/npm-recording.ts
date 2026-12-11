@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { inheritedPath } from './npm-environment.ts';
 import { anNpmPathWith } from './stub-npm.ts';
 
-/** A call the recording npm got: its arguments, and the SHA-512 (hex) of the tarball a `pack --pack-destination` wrote there. */
+/** A call the recording npm got: its arguments, and the sha512 digest (base64) of the tarball a `pack --pack-destination` wrote there. */
 export type RecordedNpmCall = {
   readonly args: readonly string[];
   readonly packedSha512: string | null;
@@ -33,7 +33,7 @@ const script = [
   "const ran = spawnSync('npm', args, { stdio: 'inherit', env: real });",
   'const added = destination === undefined ? [] : readdirSync(destination).filter((name) => !before.includes(name));',
   'const bytes = added.length === 1 ? readFileSync(join(destination, added[0])) : undefined;',
-  "const sha = bytes === undefined ? null : createHash('sha512').update(bytes).digest('hex');",
+  "const sha = bytes === undefined ? null : createHash('sha512').update(bytes).digest('base64');",
   `appendFileSync(process.env.${callsVariable}, JSON.stringify({ args, packedSha512: sha }) + '\\n');`,
   'process.exit(ran.status ?? 1);',
 ].join('\n');

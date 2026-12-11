@@ -5587,7 +5587,7 @@ async function publishedRecording(lab: Lab, project: string) {
   return { ran, registry, recording, env };
 }
 
-/** The SHA-512 (hex) of each tarball `publish` packed into a folder, as the recording npm read it. */
+/** The sha512 digest (base64) of each tarball `publish` packed into a folder, as the recording npm read it. */
 function packedSha512sOf(recording: RecordingNpm): readonly (string | null)[] {
   const packs = recording.calls().filter(({ args }) => args[0] === 'pack');
   return packs
@@ -5595,18 +5595,23 @@ function packedSha512sOf(recording: RecordingNpm): readonly (string | null)[] {
     .map(({ packedSha512 }) => packedSha512);
 }
 
-/** The SHA-512 (hex) of the tarball of the one version npm put to the registry. */
-function storedSha512Of(registry: Registry): string {
-  return createHash('sha512').update(registry.published[0]!.tarball).digest('hex');
+/** The line of a publish of `spec` whose folder npm packed into other bytes than publish read: the digest npm put, if it printed a sha512, and the one read. */
+function mismatchLineOf(spec: string): RegExp {
+  const name = spec.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  const digest = '([A-Za-z0-9+/]{86}==)';
+  const put = `(?:the integrity sha512-${digest}|no sha512 integrity)`;
+  const read = `not sha512-${digest} of the tarball publish read`;
+  const published = `${name} is published with bytes cf-loom did not read`;
+  return new RegExp(`^npm publish ${name} printed ${put}, ${read}: ${published}\\n$`);
 }
 
-/** The line of a publish whose folder npm packed into other bytes than publish read: the digest npm put, if any, and the one read. */
-const mismatchLine =
-  /^npm publish @org\/definitions@1\.0\.0 printed the integrity (?:sha512-([A-Za-z0-9+/]{86}==)|no sha512 digest), not sha512-([A-Za-z0-9+/]{86}==) of the tarball publish read: @org\/definitions@1\.0\.0 is published with bytes cf-loom did not read\n$/;
+/** The line of a publish of `@org/definitions@1.0.0` whose folder npm packed into other bytes than publish read. */
+const mismatchLine = mismatchLineOf('@org/definitions@1.0.0');
 
-/** The sha1 and sha512 digests (base64) of bytes no package holds. */
+/** The sha1 and sha512 digests (base64) of bytes no package holds, and the sha512 digest of other such bytes. */
 const sha1OfOther = createHash('sha1').update('other').digest('base64');
 const sha512OfOther = createHash('sha512').update('other').digest('base64');
+const sha512OfAnother = createHash('sha512').update('another').digest('base64');
 
 /** The sha512 digest (base64) of the tarball of the one version npm put to the registry. */
 function storedDigestOf(registry: Registry): string {
@@ -7782,18 +7787,24 @@ describe.concurrent('cf-loom publish', () => {
 
   test.for(
     publishedKinds.flatMap(([kind, files]) =>
-      ['allow-file=root', 'allow-file=none'].map((setting) => [kind, setting, files] as const),
+      (
+        [
+          ['no npm setting', {}],
+          ['allow-file=root in the project’s .npmrc', { '.npmrc': 'allow-file=root\n' }],
+          ['allow-file=none in the project’s .npmrc', { '.npmrc': 'allow-file=none\n' }],
+        ] as const
+      ).map(([setting, npmrc]) => [kind, setting, { ...files, ...npmrc }] as const),
     ),
   )(
-    'publish puts %s under %s in the project’s .npmrc, and the registry stores the bytes publish read',
-    async ([, setting, files], { lab }) => {
-      const project = await aGeneratedProject(lab, { ...files, '.npmrc': `${setting}\n` });
+    'publish puts %s under %s, and the registry stores the bytes publish read',
+    async ([, , files], { lab }) => {
+      const project = await aGeneratedProject(lab, files);
 
       const { ran, registry, recording } = await publishedRecording(lab, project);
 
       expect(ran).toMatchObject({ status: 0, stderr: '' });
       expect(putRequestsOf(registry)).toHaveLength(1);
-      expect(packedSha512sOf(recording)).toEqual([storedSha512Of(registry)]);
+      expect(packedSha512sOf(recording)).toEqual([storedDigestOf(registry)]);
     },
   );
 
@@ -7802,16 +7813,17 @@ describe.concurrent('cf-loom publish', () => {
     ['allow-directory=none', 'allow-directory=none\n'],
     ['workspaces=true with allow-file=none', 'workspaces=true\nallow-file=none\n'],
   ] as const)(
-    'publish of a Definitions Package under %s in the project’s .npmrc puts it',
+    'publish of a Definitions Package under %s in the project’s .npmrc puts it, and the registry stores the bytes publish read',
     async ([, npmrc], { lab }) => {
       const project = await aGeneratedProject(lab, { ...aBuiltDefinitions(), '.npmrc': npmrc });
 
-      const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+      const { ran, registry, recording } = await publishedRecording(lab, project);
 
       expect(ran).toMatchObject({ status: 0, stderr: '' });
       expect(putsOf(registry)).toEqual([
         { name: '@org/definitions', version: '1.0.0', distTags: { latest: '1.0.0' } },
       ]);
+      expect(packedSha512sOf(recording)).toEqual([storedDigestOf(registry)]);
     },
   );
 
@@ -7849,7 +7861,7 @@ describe.concurrent('cf-loom publish', () => {
     const destination = packs[0]!.args[packs[0]!.args.indexOf('--pack-destination') + 1]!;
     expect(publish!.args[1]).toBe(folder);
     expect(relative(folder, destination)).toMatch(/^\.\./);
-    expect(packs[0]!.packedSha512).toBe(storedSha512Of(registry));
+    expect(packs[0]!.packedSha512).toBe(storedDigestOf(registry));
     const checked = await cfLoomWith(project, env, 'check');
     expect(checked).toMatchObject({ status: 0, stderr: '' });
     expect(checked.stdout).toContain('Checked against @org/definitions@1.0.0');
@@ -7864,7 +7876,6 @@ describe.concurrent('cf-loom publish', () => {
     const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
 
     const ran = await cfLoomWith(project, env, 'publish');
-    const rerun = await cfLoomWith(project, env, 'publish');
 
     expect(ran.status).toBe(3);
     expect(ran.stdout.split('\n').at(-2)).toBe('Published @org/definitions@1.0.0');
@@ -7873,8 +7884,23 @@ describe.concurrent('cf-loom publish', () => {
     expect(put).toBe(storedDigestOf(registry));
     expect(read).toMatch(/^[A-Za-z0-9+/]{86}==$/);
     expect(read).not.toBe(put);
+  });
+
+  test('a version put with bytes publish did not read is a published version like any other: a rerun of an unchanged Snapshot checks against it and publishes nothing', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const registry = await lab.aRegistry({});
+    const path = aStubNpmChangingThePublishedFolder(lab);
+    const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+    await cfLoomWith(project, env, 'publish');
+
+    const rerun = await cfLoomWith(project, env, 'publish');
+
     expect(rerun).toMatchObject({ status: 0, stderr: '' });
+    expect(rerun.stdout).toContain('Checked against @org/definitions@1.0.0');
     expect(rerun.stdout).toContain(`${nothingToPublish('@org/definitions@1.0.0')}; --force`);
+    expect(putRequestsOf(registry)).toHaveLength(1);
   });
 
   test.for([
@@ -7925,16 +7951,16 @@ describe.concurrent('cf-loom publish', () => {
   });
 
   test.for([
-    ['lists only a sha1 hash', `sha1-${sha1OfOther}`, 'no sha512 digest'],
-    ['is empty', '', 'no sha512 digest'],
+    ['lists only a sha1 hash', `sha1-${sha1OfOther}`, 'no sha512 integrity'],
+    ['is empty', '', 'no sha512 integrity'],
     ['is the sha512 of other bytes', `sha512-${sha512OfOther}`, `sha512-${sha512OfOther}`],
     [
       'lists 1 MiB of sha512 hashes of other bytes',
-      `sha512-${sha512OfOther} `.repeat(11_000),
-      `sha512-${sha512OfOther}`,
+      `sha512-${sha512OfAnother} ${`sha512-${sha512OfOther} `.repeat(11_000)}`,
+      `sha512-${sha512OfAnother}`,
     ],
   ] as const)(
-    'npm publish printing an integrity that %s is published with exit 3, naming both',
+    'npm publish printing an integrity that %s is published with exit 3, naming its first sha512 digest or that it lists none',
     async ([, integrity, named], { lab }) => {
       const project = await aGeneratedProject(lab, aBuiltDefinitions());
       const registry = await lab.aRegistry({});
@@ -7947,12 +7973,16 @@ describe.concurrent('cf-loom publish', () => {
       expect(ran.stdout.split('\n').at(-2)).toBe('Published @org/definitions@1.0.0');
       const [whole, put] = mismatchLine.exec(ran.stderr) ?? [];
       expect(whole).toBe(ran.stderr);
-      expect(put === undefined ? 'no sha512 digest' : `sha512-${put}`).toBe(named);
+      expect(put === undefined ? 'no sha512 integrity' : `sha512-${put}`).toBe(named);
     },
   );
 
   test.for([
     ['among two hashes', `{ ...report, integrity: 'sha1-${sha1OfOther} ' + report.integrity }`],
+    [
+      'after the sha512 of other bytes',
+      `{ ...report, integrity: 'sha512-${sha512OfOther} ' + report.integrity }`,
+    ],
     ['with options', "{ ...report, integrity: report.integrity + '?size=1' }"],
     ['in a report keyed by the name integrity', '{ integrity: report }'],
     ['in a report keyed by ***', "{ '***': report }"],
@@ -8238,6 +8268,30 @@ describe.concurrent('cf-loom publish', () => {
         expect(ran.stderr).toMatch(leftBehindLine);
         expect(putsOf(registry)).toHaveLength(1);
         expect(leftBehindIn(project)).toHaveLength(1);
+      } finally {
+        chmodSync(join(project, stagingFolder), 0o755);
+      }
+    },
+  );
+
+  test.skipIf(isRoot)(
+    'a staging folder that cannot be removed is named after the line of a version put with bytes publish did not read',
+    async ({ lab }) => {
+      const project = await aGeneratedProject(lab, aRoot());
+      withTsc(project, aTscThatLocksItsStaging('process.exit(0);'));
+      try {
+        const registry = await lab.aRegistry({});
+        const path = aStubNpmChangingThePublishedFolder(lab);
+        const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
+
+        const ran = await cfLoomWith(project, env, 'publish');
+
+        const [mismatch, left, ...more] = ran.stderr.split('\n');
+        expect([ran.status, more]).toEqual([3, ['']]);
+        expect(ran.stdout.split('\n').at(-2)).toBe(`Published ${ordersPackage}@1.0.0`);
+        expect(`${mismatch}\n`).toMatch(mismatchLineOf(`${ordersPackage}@1.0.0`));
+        expect(`${left}\n`).toMatch(leftBehindLine);
+        expect(putRequestsOf(registry)).toHaveLength(1);
       } finally {
         chmodSync(join(project, stagingFolder), 0o755);
       }

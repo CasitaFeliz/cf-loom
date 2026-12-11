@@ -968,16 +968,21 @@ describe.concurrent('baselineOf', () => {
     },
   );
 
-  test('a version whose integrity holds several hashes, among them a sha512, is read', async ({
-    lab,
-  }) => {
-    const version = aVersion('1.0.0');
-    const integrity = `${integrityOf(version.tarball, 'sha1')} ${integrityOf(version.tarball, 'sha512')}`;
+  test.for([
+    ['a space', ' '],
+    ['a tab', '\t'],
+    ['a newline', '\n'],
+  ] as const)(
+    'a version whose integrity holds several hashes, among them a sha512, separated by %s, is read',
+    async ([, separator], { lab }) => {
+      const version = aVersion('1.0.0');
+      const integrity = `${integrityOf(version.tarball, 'sha1')}${separator}${integrityOf(version.tarball, 'sha512')}`;
 
-    const { read } = await readOrders(lab, ordersWith({ ...version, dist: { integrity } }));
+      const { read } = await readOrders(lab, ordersWith({ ...version, dist: { integrity } }));
 
-    expect(baselineIn(read).snapshot.version).toBe('1.0.0');
-  });
+      expect(baselineIn(read).snapshot.version).toBe('1.0.0');
+    },
+  );
 
   test('a tarball that does not match its integrity fails', async ({ lab }) => {
     const integrity = integrityOf(Buffer.from('other bytes'), 'sha512');

@@ -7,7 +7,7 @@ import {
   type NpmPlace,
   type PrintedObject,
   packedReport,
-  publishedReport,
+  publishedIntegrity,
 } from './npm.ts';
 import { packedTarballOf, publishedSnapshotIn } from './published-tarball.ts';
 import type { ExpectedSnapshot } from './versions.ts';
@@ -27,9 +27,10 @@ export type Publishing = {
   readonly digest: string;
 };
 
-/** How a publish of a folder ended: put, and whether npm's tarball is the one read (`otherBytes` names the line when it is not), or why npm put nothing. */
+/** How a publish of a folder ended: put with the bytes read, put with bytes it did not read and the line that says so, or why npm put nothing. */
 export type FolderPublished =
-  | { readonly kind: 'published'; readonly otherBytes: string | undefined }
+  | { readonly kind: 'published' }
+  | { readonly kind: 'published-unread'; readonly message: string }
   | Failed;
 
 /**
@@ -63,10 +64,10 @@ export async function publishFolder(
   const { folder, spec, tag } = publishing;
   const label = `npm publish ${spec}`;
   const args = ['publish', folder, '--tag', tag, '--ignore-scripts'];
-  const run = await jsonFromNpm(npm, { label, args }, publishedReport);
+  const run = await jsonFromNpm(npm, { label, args }, publishedIntegrity);
   switch (run.kind) {
     case 'json':
-      return { kind: 'published', otherBytes: otherBytesOf(publishing, run.value) };
+      return publishedWith(publishing, sha512DigestsOf(run.value));
     case 'refused':
       return failed(run.message);
     case 'failed':
@@ -74,16 +75,18 @@ export async function publishFolder(
   }
 }
 
+function publishedWith(publishing: Publishing, digests: readonly string[]): FolderPublished {
+  return digests.includes(publishing.digest)
+    ? { kind: 'published' }
+    : { kind: 'published-unread', message: unreadBytesLineOf(publishing, digests) };
+}
+
 /** The line of a publish whose integrity lists no sha512 digest equal to the one read, naming npm's first, never the integrity as printed. */
-function otherBytesOf({ spec, digest }: Publishing, report: PrintedObject): string | undefined {
-  const digests = sha512DigestsOf(ownOf(report, 'integrity'));
-  if (digests.includes(digest)) {
-    return undefined;
-  }
+function unreadBytesLineOf({ spec, digest }: Publishing, digests: readonly string[]): string {
   const [first] = digests;
-  const put = first === undefined ? 'no sha512 digest' : `sha512-${first}`;
+  const put = first === undefined ? 'no sha512 integrity' : `the integrity sha512-${first}`;
   const read = `sha512-${digest} of the tarball publish read`;
-  return `npm publish ${spec} printed the integrity ${put}, not ${read}: ${spec} is published with bytes cf-loom did not read`;
+  return `npm publish ${spec} printed ${put}, not ${read}: ${spec} is published with bytes cf-loom did not read`;
 }
 
 /**
