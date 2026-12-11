@@ -538,6 +538,23 @@ describe('the Node releases cf-loom supports', () => {
     expect(problems).toEqual(['`26` is not one exact release of node']);
   });
 
+  it('a Node release that is a prerelease, 26.0.0-rc.1, is not one exact release', () => {
+    const nodes = ['24.16.0', '26.0.0-rc.1'];
+    const range = '^24.16.0 || ^26.0.0-rc.1';
+    const repository = aRepository({
+      workflow: aWorkflow({
+        checkMatrix: ['memory: [light]', `node: [${nodes.join(', ')}]`],
+        nodes,
+      }),
+      manifests: { 'packages/contract/package.json': { engines: { node: range } } },
+      readme: `Run on Node in \`${range}\`.`,
+    });
+
+    const problems = nodeProblems(repository);
+
+    expect(problems).toEqual(['`26.0.0-rc.1` is not one exact release of node']);
+  });
+
   it('a class that runs a Node release with one npm release but not with another fails', () => {
     const workflow = aWorkflow({
       cliNpmMatrix: [
