@@ -984,6 +984,22 @@ describe.concurrent('baselineOf', () => {
     },
   );
 
+  test.for([
+    ['after', (own: string, other: string) => `${other} ${own}`],
+    ['before', (own: string, other: string) => `${own} ${other}`],
+  ] as const)(
+    'a version whose integrity lists its sha512 %s the sha512 of other bytes is read',
+    async ([, listed], { lab }) => {
+      const version = aVersion('1.0.0');
+      const own = integrityOf(version.tarball, 'sha512');
+      const integrity = listed(own, integrityOf(Buffer.from('other bytes'), 'sha512'));
+
+      const { read } = await readOrders(lab, ordersWith({ ...version, dist: { integrity } }));
+
+      expect(baselineIn(read).snapshot.version).toBe('1.0.0');
+    },
+  );
+
   test('a tarball that does not match its integrity fails', async ({ lab }) => {
     const integrity = integrityOf(Buffer.from('other bytes'), 'sha512');
 

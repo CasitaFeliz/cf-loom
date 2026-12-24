@@ -7983,6 +7983,10 @@ describe.concurrent('cf-loom publish', () => {
       'after the sha512 of other bytes',
       `{ ...report, integrity: 'sha512-${sha512OfOther} ' + report.integrity }`,
     ],
+    [
+      'before the sha512 of other bytes',
+      `{ ...report, integrity: report.integrity + ' sha512-${sha512OfOther}' }`,
+    ],
     ['with options', "{ ...report, integrity: report.integrity + '?size=1' }"],
     ['in a report keyed by the name integrity', '{ integrity: report }'],
     ['in a report keyed by ***', "{ '***': report }"],
@@ -7991,8 +7995,7 @@ describe.concurrent('cf-loom publish', () => {
     async ([, printing], { lab }) => {
       const project = await aGeneratedProject(lab, aBuiltDefinitions());
       const registry = await lab.aRegistry({});
-      const sha1 = `const sha1 = '${sha1OfOther}';`;
-      const path = anNpmRewritingPublish(lab, `(() => { ${sha1} return ${printing}; })()`);
+      const path = anNpmRewritingPublish(lab, printing);
       const env = lab.anNpmEnvironment({ userConfig: loginTo(registry), path });
 
       const ran = await cfLoomWith(project, env, 'publish');
