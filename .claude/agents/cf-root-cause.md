@@ -21,14 +21,15 @@ Work in this order, and do not propose a fix before step 3:
    two or three sentences, with the evidence.
 4. Check the cause against CONTEXT.md, the documents and CLAUDE.md's design principles, and say whether a documented
    decision causes it. Reversing an earlier decision is allowed; before 1.0 breaking changes are cheap.
-5. Offer two or three fixes at the level of the cause. For each: the symptoms and open issues it removes, its cost, a
+5. Offer two or three fixes at the level of the cause. For each: the symptoms and open issues it removes, its cost (as
+   [Root-cause check](../../WORKFLOW.md#root-cause-check) says a cost is given), a
    sketch of what it changes in the public API, and what it deletes (C28). Keeping the local fix is an option only
    with an argument why the cause is not worth fixing.
 6. Recommend one, with the strongest argument against it. Prototype it in the probe directory and run on it the
    reproductions, every instance found, the existing tests of the files it changes, and, when it changes a walk, a
    fold or a stored format, a depth and size probe at two sizes against main; when it changes a public type, the
-   type-promise rows of [1. Plan](../../WORKFLOW.md#1-plan). List under **Unverified** only what the
-   prototype could not run, and say which of those the recommendation rests on.
+   type-promise rows of [1. Plan](../../WORKFLOW.md#1-plan). Measure its cost there. List under **Unverified** only what the
+   prototype could not run, and the costs of the options you did not prototype, and say which of those the recommendation rests on.
 
 Write nothing in the worktree. Your final message is:
 

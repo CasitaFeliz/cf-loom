@@ -13,7 +13,7 @@
       {
         "hooks": [
           {
-            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/shared-state-commands.ts\"",
+            "command": "node \"$CLAUDE_PROJECT_DIR/scripts/git-stash.ts\"",
             "type": "command"
           }
         ],
