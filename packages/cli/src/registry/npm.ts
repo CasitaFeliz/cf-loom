@@ -151,12 +151,27 @@ export const userName: NpmShape<string> = {
   read: (printed) => (typeof printed === 'string' ? printed : undefined),
 };
 
-/** A print the caller does not read, such as `npm publish`'s. */
-export const anyPrint: NpmShape<null> = { expected: 'anything', read: () => null };
+/** `npm publish`: the integrity, as text, of the one package it published, whose report is bare (npm 11.13.0) or keyed by its name (npm 11.21.3, npm 12); the key is not read, since npm may redact it. */
+export const publishedIntegrity: NpmShape<string> = {
+  expected: 'the report of one published package',
+  read: (printed) => {
+    const bare = textIntegrityOf(printed);
+    if (bare !== undefined) {
+      return bare;
+    }
+    const reports = isPlainObject(printed) ? Object.values(printed) : [];
+    return reports.length === 1 ? textIntegrityOf(reports[0]) : undefined;
+  },
+};
 
 /** What `npm view` printed for one version, which npm prints bare or wraps in a list of one. */
 function viewedOnce(printed: unknown): unknown {
   return Array.isArray(printed) && printed.length === 1 ? printed[0] : printed;
+}
+
+function textIntegrityOf(printed: unknown): string | undefined {
+  const integrity = isPlainObject(printed) ? ownOf(printed, 'integrity') : undefined;
+  return typeof integrity === 'string' ? integrity : undefined;
 }
 
 function objectOf(printed: unknown): PrintedObject | undefined {

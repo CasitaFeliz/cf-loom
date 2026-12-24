@@ -6,9 +6,8 @@ import {
 } from '@cf-loom/contract/internal';
 import { type Failed, failed } from '../child-process/index.ts';
 import { compareSemanticVersions } from '../versioning/index.ts';
+import { sha512DigestsOf } from './integrity.ts';
 import type { PrintedObject } from './npm.ts';
-
-const sha512 = /^sha512-([A-Za-z0-9+/]{86}==)(?:\?\S*)?$/;
 
 /** What the registry lists for a package: its name and its versions, lowest first, none when npm does not know it. */
 export type Listing = { readonly packageName: string; readonly versions: readonly string[] };
@@ -115,14 +114,6 @@ function peersFrom(peerDependencies: unknown): PeerRanges | undefined {
   return peers;
 }
 
-function digestOf(hash: string): string | undefined {
-  return sha512.exec(hash)?.[1];
-}
-
-function isDigest(digest: string | undefined): digest is string {
-  return digest !== undefined;
-}
-
 function digestsOf(
   spec: string,
   dist: unknown,
@@ -130,9 +121,7 @@ function digestsOf(
   if (typeof ownOf(dist, 'tarball') !== 'string') {
     return failed(`${spec} has no tarball`);
   }
-  const integrity = ownOf(dist, 'integrity');
-  const hashes = typeof integrity === 'string' ? integrity.split(/\s+/) : [];
-  const digests = hashes.map(digestOf).filter(isDigest);
+  const digests = sha512DigestsOf(ownOf(dist, 'integrity'));
   if (digests.length === 0) {
     return failed(`${spec} has no sha512 integrity, so its tarball cannot be verified`);
   }

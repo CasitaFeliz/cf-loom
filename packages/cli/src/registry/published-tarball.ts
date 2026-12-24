@@ -19,10 +19,9 @@ const snapshotFile = 'snapshot.json';
 /** What `npm pack` is given, and what the package is called in a line: a version's spec in the registry, or a staged folder with the spec it will have. */
 export type PackTarget = { readonly spec: string; readonly target: string };
 
-/** A tarball `npm pack` wrote, where it is and its bytes. */
+/** A tarball `npm pack` wrote: its bytes. */
 export type PackedTarball = {
   readonly kind: 'packed';
-  readonly file: string;
   readonly bytes: Buffer;
 };
 
@@ -85,7 +84,7 @@ async function tarballAt(spec: string, file: string): Promise<PackedTarball | Fa
     if (size > maxTarballBytes) {
       return unreadable(spec, 'is larger than 64 MiB');
     }
-    return { kind: 'packed', file, bytes: await readFile(file) };
+    return { kind: 'packed', bytes: await readFile(file) };
   } catch (e) {
     return unreadable(spec, e instanceof Error ? e.message : String(e));
   }

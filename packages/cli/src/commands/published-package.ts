@@ -16,12 +16,13 @@ import type { InstalledPackage } from '../loading/index.ts';
 import type { BuiltProject, Project } from '../project/index.ts';
 import {
   expectedSnapshotOf,
+  type FolderPublished,
   type Listing,
   type NpmPlace,
   type Packing,
   packedForPublish,
   packedPathsOf,
-  publishTarball,
+  publishFolder,
   unchangedSince,
 } from '../registry/index.ts';
 import type { DistTag } from '../versioning/index.ts';
@@ -50,7 +51,7 @@ export type ToPublish = {
 
 /** How a publish ends: the version put, or built and left unput on a dry run, or why not, and the lines naming a staging folder it could not remove. */
 export type PublishedPackage = {
-  readonly put: { readonly kind: 'published' | 'built' } | Failed;
+  readonly put: FolderPublished | { readonly kind: 'built' };
   readonly left: readonly string[];
 };
 
@@ -85,8 +86,9 @@ type StagedPackage = {
 
 /**
  * Stages the package of a published Snapshot inside the project, builds a Contract Package there
- * with the project's own TypeScript, publishes it through the organization's npm and removes the
- * staging folder, whatever the outcome; a folder that cannot be removed is named, not thrown.
+ * with the project's own TypeScript, publishes the staged folder through the organization's npm and
+ * removes the staging folder, whatever the outcome; a folder that cannot be removed is named, not
+ * thrown.
  */
 export async function publishedPackageOf(
   run: Run,
@@ -157,7 +159,8 @@ async function builtAndPublished(
   if (unchanged.kind === 'failed') {
     return unchanged;
   }
-  return await publishTarball(npm, { file: packed.file, spec: packing.expected.spec, tag });
+  const { folder, expected } = packing;
+  return await publishFolder(npm, { folder, spec: expected.spec, tag, digest: packed.digest });
 }
 
 async function builtAs(build: Build): Promise<Built> {

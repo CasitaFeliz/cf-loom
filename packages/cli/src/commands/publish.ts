@@ -84,17 +84,24 @@ async function putExit(run: Run, { prepared, checked, derived, mode }: Ready): P
   switch (put.kind) {
     case 'failed':
       return { status: 3, stdout: [], stderr: [put.message, ...left] };
-    case 'published': {
-      const published = `Published ${checked.packageName}@${derived.version}`;
-      run.report({ lines: [published], fields: { published: true } });
+    case 'published':
+      reportPublished(run, checked, derived);
       return { status: 0, stdout: [], stderr: left };
-    }
+    case 'published-unread':
+      reportPublished(run, checked, derived);
+      return { status: 3, stdout: [], stderr: [put.message, ...left] };
     case 'built': {
       const would = wouldPublishOf(checked.packageName, derived);
       const stopped = `${would}: --dry-run stopped before npm publish`;
       return { status: 0, stdout: [stopped], stderr: left };
     }
   }
+}
+
+/** Reports the version npm put: its line, and `published` in the `--json` document. */
+function reportPublished(run: Run, checked: Checked, derived: DerivedVersion): void {
+  const published = `Published ${checked.packageName}@${derived.version}`;
+  run.report({ lines: [published], fields: { published: true } });
 }
 
 /** The Snapshot as published at the derived version by the CLI that runs, with the Baseline's history merged in. */

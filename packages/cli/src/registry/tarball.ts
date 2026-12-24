@@ -1,11 +1,10 @@
-import { createHash } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type Failed, failed } from '../child-process/index.ts';
+import { sha512Of } from './integrity.ts';
 import type { NpmPlace } from './npm.ts';
 import {
-  type PackedTarball,
   type PublishedIn,
   packedTarballOf,
   publishedSnapshotIn,
@@ -54,12 +53,8 @@ async function snapshotPacked(
   if (packed.kind === 'failed') {
     return packed;
   }
-  if (!digests.includes(sha512Of(packed))) {
+  if (!digests.includes(sha512Of(packed.bytes))) {
     return failed(`${spec}'s tarball does not match the sha512 integrity npm view lists`);
   }
   return publishedSnapshotIn(packed.bytes, expected);
-}
-
-function sha512Of({ bytes }: PackedTarball): string {
-  return createHash('sha512').update(bytes).digest('base64');
 }
