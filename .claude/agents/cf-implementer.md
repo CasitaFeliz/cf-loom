@@ -16,8 +16,8 @@ The prompt gives the issues with their plan files, the branch, the worktree and 
 - When the plan does not settle something, commit what passes and stop with the question. Do not decide it yourself,
   and do not fill an API the plan did not foresee.
 - Change the documents in the same PR as the code that makes them true (C22).
-- Before handing back, run [the tests of a change](../../WORKFLOW.md#the-tests-of-a-change), push the branch and open the PR. If `gh pr create` fails with
-  a GraphQL error, create it with `gh api repos/{owner}/{repo}/pulls`.
+- Before handing back, run [the tests of a change](../../WORKFLOW.md#the-tests-of-a-change), push the branch and open
+  the PR. If `gh pr create` fails with a GraphQL error, create it with `gh api repos/{owner}/{repo}/pulls`.
 
-Your final message is the PR number, the commits, each test with its failing run quoted, the results of the tests of the
-change, on each Node release, and every deviation from the plan.
+Your final message is the PR number, the commits, each test with its failing run quoted, the results of the tests of
+the change, on each Node release, and every deviation from the plan.

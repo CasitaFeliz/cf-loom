@@ -2,16 +2,16 @@
  * A Claude Code PreToolUse hook for `Bash`, which also runs on the commands of `Monitor`: it refuses `git` with options
  * before `stash` (`git -C <dir> stash`), since every worktree shares one stash list. The deny rules of
  * `.claude/settings.json` refuse `git stash` itself; they match a command's first words, so an option hides it from them.
- * It reads the hook's JSON from stdin and exits 2, with the reason on stderr, to refuse the call.
+ * A text that quotes such a command is refused too. It reads the hook's JSON from stdin and exits 2, with the reason on
+ * stderr, to refuse the call.
  */
 import { readFileSync } from 'node:fs';
 
-const commandStart = /(?:^|[\n;&|({`]|\b(?:then|do|else)\s|!\s)\s*(?:\w+=\S*\s+)*/;
-const directoryOrSetting = /\s+-[Cc]\s+(?:"[^"]*"|'[^']*'|[^\s-]\S*)/;
-const otherOption = /\s+-(?![Cc]\s)\S+/;
-const stashing = new RegExp(
-  `${commandStart.source}git(?:${directoryOrSetting.source}|${otherOption.source})*\\s+stash\\b`,
-);
+const gap = /(?:\s|\\\n)+/.source;
+const word = /(?:[^\s"'$\\]|"[^"]*"|'[^']*'|\$\([^)]*\)|\$(?!\()|\\(?!\n))+/.source;
+const valued = '(?:-[Cc]|--git-dir|--work-tree|--namespace)(?!=)';
+const option = `(?:${valued}${gap}${word}|(?!${valued}(?:\\s|\\\\\\n))-${word})`;
+const stashing = new RegExp(`\\bgit(?:${gap}${option})+${gap}stash\\b`);
 
 /** Why a `Bash` call with this input is refused, or `undefined` when its command stashes nothing. */
 export function refusalOf(input: unknown): string | undefined {

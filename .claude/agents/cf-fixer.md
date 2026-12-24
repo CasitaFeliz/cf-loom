@@ -15,5 +15,5 @@ The prompt gives the PR, the worktree, the findings file with the fix decided fo
   applying it.
 - Run [the tests of a change](../../WORKFLOW.md#the-tests-of-a-change), commit once for the round, push.
 
-Your final message lists each finding as fixed (with its commit and test) or stopped (with why), and the results of
-the tests of the change, on each Node release.
+Your final message lists each finding as fixed (with its commit and test) or stopped (with why), and the results of the
+tests of the change, on each Node release.

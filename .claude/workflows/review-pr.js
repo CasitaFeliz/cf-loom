@@ -22,15 +22,18 @@ const brief = (lens, probe) =>
     .filter(Boolean)
     .join('\n');
 
-const review = (key, lens) =>
-  agent(brief(lens, `${args.probe}/${key}`), {
-    label: `${args.pr}:${key}`,
-    phase: 'Review',
-    agentType: 'cf-reviewer',
-  }).then(
-    (report) => (report ? { lens: key, report } : { lens: key, failed: 'its agent returned no report' }),
-    (error) => ({ lens: key, failed: String(error) }),
-  );
+const review = async (key, lens) => {
+  try {
+    const report = await agent(brief(lens, `${args.probe}/${key}`), {
+      label: `${args.pr}:${key}`,
+      phase: 'Review',
+      agentType: 'cf-reviewer',
+    });
+    return report ? { lens: key, report } : { lens: key, failed: 'its agent returned no report' };
+  } catch (error) {
+    return { lens: key, failed: String(error) };
+  }
+};
 
 const lenses = args.small
   ? [['all', Object.values(LENSES).join('; ')]]
