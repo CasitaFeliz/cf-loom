@@ -23,6 +23,8 @@ describe('the git stash hook', () => {
     'git --git-dir=/w/.git stash',
     'git -C $(git rev-parse --show-toplevel) stash',
     'git -C $W stash',
+    'git -C `git rev-parse --show-toplevel` stash',
+    'git -C /my\\ dir stash',
     'git -C /w \\\n  stash push',
     'cd /tmp/x && git -C . stash list',
     'cd /tmp/x\nGIT_AUTHOR_NAME="A B" git -C . stash',

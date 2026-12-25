@@ -244,8 +244,8 @@ decides to fix and merge, rework the plan, or split the issue.
 
 When the user decides to fix, a `cf-rechecker` agent reads those fixes and the code they touch, in a recheck that is
 judged as round 2 is: with nothing or only nits, the PR is done and merges without a second question; a must-fix or a
-should-fix goes to the user again. That the fixes land where an earlier round's did is no finding by itself: the user
-decided them.
+should-fix goes to the user again. That these fixes land on an area the PR already fixed neither stops the fixer nor is
+a finding by itself, since the user decided them.
 
 ## Definition of Done
 
@@ -282,8 +282,8 @@ After a merge, the main session starts the next issue in milestone order without
 each other may be planned in parallel, and implemented in parallel when their plans share no code file: documents
 (`*.md`) and `index.ts` export files may be shared, code, tests, generated files and `pnpm-lock.yaml` may not. A PR
 whose base moved gets `main` merged into its branch, a plain push, and `pnpm build`, `pnpm test` and `pnpm check` run
-again; when the merge touched a file the PR changes, the PR's last reviewer role, `cf-rechecker` or `cf-doc-reviewer`,
-reads the merge before it merges. At most four agents build or run tests at once, since more have brought the machine
+again; when the merge touched a file the PR changes, `cf-rechecker`, or `cf-doc-reviewer` for a documentation or chore
+PR, reads the merge before it merges. At most four agents build or run tests at once, since more have brought the machine
 down.
 
 ## Milestone sweep

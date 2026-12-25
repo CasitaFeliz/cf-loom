@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 
 const gap = /(?:\s|\\\n)+/.source;
-const word = /(?:[^\s"'$\\]|"[^"]*"|'[^']*'|\$\([^)]*\)|\$(?!\()|\\(?!\n))+/.source;
+const word = /(?:[^\s"'`$\\]|"[^"]*"|'[^']*'|`[^`]*`|\$\([^)]*\)|\$(?!\()|\\[^\n])+/.source;
 const valued = '(?:-[Cc]|--git-dir|--work-tree|--namespace)(?!=)';
 const option = `(?:${valued}${gap}${word}|(?!${valued}(?:\\s|\\\\\\n))-${word})`;
 const stashing = new RegExp(`\\bgit(?:${gap}${option})+${gap}stash\\b`);
