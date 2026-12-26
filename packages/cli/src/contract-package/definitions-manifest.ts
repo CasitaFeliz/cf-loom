@@ -36,8 +36,9 @@ type ToDeclare = { readonly packageName: PackageName } & Pick<Packaging, 'peerRa
  * `@cf-loom/contract` set to the ranges the CLI declares, and `cfLoom`, `snapshot.json`
  * in its `files`, and neither `publishConfig.tag` nor `packageExtensions`, which only the project
  * itself reads; refused when npm would refuse to publish it as it is (`private`, restricted access
- * for an unscoped package, `provenance` with a `provenance-file`), or when it depends on a range that
- * is no registry range cf-loom keeps, a peer read after those two are set.
+ * for an unscoped package, `provenance` with a `provenance-file`), when its `publishConfig` sends
+ * `npm publish` to a registry `npm view` does not read, or when it depends on a range that is no
+ * registry range cf-loom keeps, a peer read after those two are set.
  */
 export function definitionsManifestOf(
   source: Readonly<Record<string, unknown>>,
