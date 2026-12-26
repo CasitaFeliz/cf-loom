@@ -1,4 +1,4 @@
-import { client, type ReceivedOutcome } from '@cf-loom/client';
+import { client } from '@cf-loom/client';
 import type { MessageMeta } from '@cf-loom/handlers';
 import { type Broker, messaging, type OutgoingMessage } from '@cf-loom/messaging';
 import type {
@@ -49,8 +49,8 @@ const sent: string[] = [];
 export const charged: string[] = [];
 /** Each Message the Service handed its Broker, in the order it handed them. */
 export const published: OutgoingMessage[] = [];
-/** Each Outcome of getPayment the settlePayment Handler received, in the order it received them. */
-export const received: ReceivedOutcome<typeof paymentsDependency, 'getPayment'>[] = [];
+/** Each line the Service gave its logger, with what it was about, in the order it gave them. */
+export const logged: { readonly line: string; readonly about: Record<string, unknown> }[] = [];
 
 export const orders: Orders = {
   find: async (orderId, callerId) =>
@@ -72,7 +72,7 @@ export function resetServiceCode(): void {
   sent.length = 0;
   charged.length = 0;
   published.length = 0;
-  received.length = 0;
+  logged.length = 0;
 }
 
 export async function ordersRepository(): Promise<Orders> {
@@ -90,6 +90,11 @@ export async function mongoPermissions(): Promise<Permissions> {
 export async function mongoNotifications(): Promise<Notifications> {
   return notifications;
 }
+export const logger = {
+  error(line: string, about: Record<string, unknown>): void {
+    logged.push({ line, about });
+  },
+};
 export function preflight(_request: Request): Response {
   return new Response(null, { status: 204 });
 }
