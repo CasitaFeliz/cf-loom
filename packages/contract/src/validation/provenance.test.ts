@@ -223,7 +223,7 @@ describe('validateRoot and snapshotOf: where a reached declaration came from', (
         {
           location: 'guards.apiKey',
           rule: 'definitions-ambiguous',
-          message: `A declaration belongs to one Definitions Package: exported by both @org/definitions and ${manifest}, and neither imports it from the other`,
+          message: `A declaration belongs to one Definitions Package: exported by both @org/definitions and ${manifest}, and their imports do not tell which one declares it`,
         },
       ],
     });
@@ -290,7 +290,7 @@ describe('validateRoot and snapshotOf: where a reached declaration came from', (
           location: 'guards.apiKey',
           rule: 'definitions-ambiguous',
           message:
-            'A declaration belongs to one Definitions Package: exported by both @p1/defs and @p2/defs, and neither imports it from the other',
+            'A declaration belongs to one Definitions Package: exported by both @p1/defs and @p2/defs, and their imports do not tell which one declares it',
         },
       ],
     });
@@ -318,7 +318,7 @@ describe('validateRoot and snapshotOf: where a reached declaration came from', (
           location: 'guards.apiKey',
           rule: 'definitions-ambiguous',
           message:
-            'A declaration belongs to one Definitions Package: exported by both "a, b" and "c and d", and neither imports it from the other',
+            'A declaration belongs to one Definitions Package: exported by both "a, b" and "c and d", and their imports do not tell which one declares it',
         },
       ],
     });

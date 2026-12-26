@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { byCodePoint, type PackageIdentity } from '@cf-loom/contract/internal';
 import { type Imported, importedSpecifierOf } from './imported.ts';
+import { exportedValuesOf } from './module-exports.ts';
 import {
   type PackageManifest,
   packageIdentityOf,
@@ -54,8 +55,8 @@ export type ImportTarget = {
 /**
  * Imports a Root while a resolve hook records every file Node resolves an import to, whichever
  * file imports it, so the packages are the ones Node chose, through a package name or the
- * package's own `imports` alike; the modules of the package at `rootManifest` are the Root's own,
- * not another package's.
+ * package's own `imports` alike; the hook stays until those modules are read. The modules of the
+ * package at `rootManifest` are the Root's own, not another package's.
  */
 export async function importedRootOf(
   target: ImportTarget,
@@ -79,17 +80,16 @@ export async function importedRootOf(
       return resolved;
     },
   });
-  let root: Imported;
   try {
-    root = await importedSpecifierOf(target.specifier, directory);
+    const root = await importedSpecifierOf(target.specifier, directory);
+    if (root.kind === 'failed') {
+      return root;
+    }
+    const imported = await importedPackagesOf(resolutions, { rootManifest, directory });
+    return { kind: 'imported', exports: root.exports, imported };
   } finally {
     hooks.deregister();
   }
-  if (root.kind === 'failed') {
-    return root;
-  }
-  const imported = await importedPackagesOf(resolutions, { rootManifest, directory });
-  return { kind: 'imported', exports: root.exports, imported };
 }
 
 /** Every module of another package an import resolved to, with who imports it and by which specifier. */
@@ -99,14 +99,23 @@ async function importedPackagesOf(
 ): Promise<readonly ImportedPackage[]> {
   const projectManifest = realpathSync(rootManifest);
   const rootOf = rootManifestsOf();
-  const crossing = resolutions.filter(
-    ({ parentUrl, url }) => rootOf(parentUrl)?.path !== rootOf(url)?.path,
-  );
-  const urls = [...new Set(crossing.map(({ url }) => url))].sort(byCodePoint);
+  const crossing: Resolution[] = [];
+  const exportsByUrl = new Map<string, Readonly<Record<string, unknown>>>();
+  for (const resolution of resolutions) {
+    const { parentUrl, url } = resolution;
+    if (rootOf(parentUrl)?.path !== rootOf(url)?.path) {
+      crossing.push(resolution);
+      if (!exportsByUrl.has(url)) {
+        exportsByUrl.set(url, Object.fromEntries(await exportedValuesOf(url)));
+      }
+    }
+  }
   const packages: ImportedPackage[] = [];
-  for (const url of urls) {
+  for (const url of [...exportsByUrl.keys()].sort(byCodePoint)) {
     const manifest = rootOf(url);
-    if (manifest !== undefined && manifest.path !== projectManifest) {
+    const exports = exportsByUrl.get(url) ?? {};
+    const isRead = Object.keys(exports).length > 0;
+    if (manifest !== undefined && manifest.path !== projectManifest && isRead) {
       const reaching = crossing.filter((resolution) => resolution.url === url);
       const importers = reaching.map(({ parentUrl }) => rootOf(parentUrl)?.path);
       const fromProject = reaching.filter((_, index) => importers[index] === projectManifest);
@@ -116,7 +125,6 @@ async function importedPackagesOf(
         .map((path) => (path === projectManifest ? projectImporter : path))
         .sort(byCodePoint);
       const identity = packageIdentityOf(manifest, directory);
-      const exports = await exportsOf(url);
       packages.push({ url, manifestPath: manifest.path, identity, specifier, importedBy, exports });
     }
   }
@@ -132,15 +140,6 @@ function rootManifestsOf(): (url: string) => PackageManifest | undefined {
     }
     return manifests.get(url);
   };
-}
-
-/** What a module Node already imported exports, the cached instance; nothing for one `import` cannot read. */
-async function exportsOf(url: string): Promise<Readonly<Record<string, unknown>>> {
-  try {
-    return await import(url);
-  } catch {
-    return {};
-  }
 }
 
 /** A specifier a Stub can import from too: a package name or one of the package's own `imports`, never a relative path. */

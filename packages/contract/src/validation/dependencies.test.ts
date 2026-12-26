@@ -481,7 +481,7 @@ describe('validateRoot: the installed Contract Package of a Provider', () => {
       failed(
         '(root) dependencies[0]',
         'dependency-package',
-        'A Provider\'s Elements come from one Contract Package: payments-service\'s Elements are exported by both "a, b" and c, and neither imports them from the other',
+        'A Provider\'s Elements come from one Contract Package: payments-service\'s Elements are exported by both "a, b" and c, and their imports do not tell which one declares them',
       ),
     );
   });
@@ -539,7 +539,7 @@ describe('validateRoot: the installed Contract Package of a Provider', () => {
     );
 
     const message =
-      "A Provider's Elements come from one Contract Package: payments-service's Elements are exported by both @org/contract-payments-service and @org/payments-mirror, and neither imports them from the other";
+      "A Provider's Elements come from one Contract Package: payments-service's Elements are exported by both @org/contract-payments-service and @org/payments-mirror, and their imports do not tell which one declares them";
     expect(validated).toEqual({
       kind: 'invalid',
       failures: [

@@ -2903,7 +2903,7 @@ describe('cf-loom generate: the Definitions Packages the Contract imports', () =
       status: 3,
       stdout: '',
       stderr:
-        'standardRejections is exported by both @org/definitions and @org/other, and neither imports it from the other: import it from one package\n',
+        'standardRejections is exported by both @org/definitions and @org/other, and their imports do not tell which one declares it: import it from one package\n',
     });
   });
 
@@ -2928,7 +2928,7 @@ describe('cf-loom generate: the Definitions Packages the Contract imports', () =
       status: 3,
       stdout: '',
       stderr:
-        'standardRejections is exported by both "a, b" and c, and neither imports it from the other: import it from one package\n',
+        'standardRejections is exported by both "a, b" and c, and their imports do not tell which one declares it: import it from one package\n',
     });
   });
 
@@ -3431,7 +3431,7 @@ describe('cf-loom generate: the package a module belongs to', () => {
       status: 1,
       stdout: '',
       stderr:
-        'guards.apiKey definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/other, and neither imports it from the other\n',
+        'guards.apiKey definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/other, and their imports do not tell which one declares it\n',
     });
   });
 

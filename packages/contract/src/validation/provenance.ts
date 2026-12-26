@@ -124,7 +124,8 @@ export function schemaOriginsOf(packages: readonly ImportedDefinitions[]): Origi
 
 /**
  * Each reached Guard, code and met schema that no one Definitions Package can be named for: two
- * export it and neither imports it from the other, or the one it belongs to has no name or version.
+ * export it and their imports do not tell which one declares it, or the one it belongs to has no
+ * name or version.
  */
 export function provenanceFailures(
   { guards, codes }: Declarations,
@@ -173,14 +174,15 @@ function isFailure(found: DeclarationFailure | undefined): found is DeclarationF
 
 /**
  * What two packages that export one declaration are, in a sentence: `exported by both a@1.0.0 and
- * b@1.0.0, and neither imports it from the other`, or `them` when it is a Provider's Elements.
+ * b@1.0.0, and their imports do not tell which one declares it`, or `declares them` when it is a
+ * Provider's Elements.
  */
 export function exportedByBothOf(
   [first, second]: readonly [PackageIdentity, PackageIdentity],
   pronoun: 'it' | 'them',
 ): string {
   const labels = joinedOf([packageLabelOf(first), packageLabelOf(second)], 'and');
-  return `exported by both ${labels}, and neither imports ${pronoun} from the other`;
+  return `exported by both ${labels}, and their imports do not tell which one declares ${pronoun}`;
 }
 
 function ambiguousFailureAt(
