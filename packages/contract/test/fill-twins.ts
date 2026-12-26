@@ -69,6 +69,10 @@ export function linesOf({ endpoints, events }: Declarations): readonly string[] 
 
 /** Where a line sits: after the one Endpoint's site, or with the identity of the Message it sits in. */
 function locationOf(line: string): string {
+  const inDef = /^defs\.\S+(?: (?!not allowed: )\S+(?= not allowed: | [a-z-]+: ))?/.exec(line)?.[0];
+  if (inDef !== undefined) {
+    return inDef;
+  }
   const afterSite = line.replace(/^\S+(?: \S+)? \([^)]*\) /, '');
   if (afterSite !== line) {
     return afterSite.split(' ')[0] ?? '';

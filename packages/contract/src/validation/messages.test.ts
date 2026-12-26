@@ -566,7 +566,7 @@ describe('validateRoot: a Message body beside a schema that fails', () => {
   test('a body that is a ref to a def that fails on its own and is no object tells both', () => {
     expect(validateMessages([anEvent({ body: treeWith(z.date()) })])).toEqual({
       kind: 'invalid',
-      failures: [bodyLine, dateRefusal(`${eventAt}<|0>`)],
+      failures: [bodyLine, dateRefusal('defs.tree <|0>')],
     });
   });
 
@@ -627,7 +627,7 @@ describe('validateRoot: a Message body beside a schema that fails', () => {
       failures: [
         {
           kind: 'not-allowed',
-          location: eventAt,
+          location: 'defs.nd',
           construct: '.meta({ id: "nd" }) on a schema that admits null',
           instead: '.meta({ id }) on the schema inside, and .nullable() on each use',
           alsoIn: [],
@@ -639,7 +639,7 @@ describe('validateRoot: a Message body beside a schema that fails', () => {
   test('a body that is a nullable ref to a def that fails on its own tells both', () => {
     expect(validateMessages([anEvent({ body: treeWith(z.date()).nullable() })])).toEqual({
       kind: 'invalid',
-      failures: [bodyLine, dateRefusal(`${eventAt}<|0>`)],
+      failures: [bodyLine, dateRefusal('defs.tree <|0>')],
     });
   });
 });
@@ -679,10 +679,10 @@ describe('validateRoot: a def that a failure of its group took the place of keep
         },
         {
           kind: 'not-allowed',
-          location: 'events.First@1 body.failing.placedAt',
+          location: 'defs.failing placedAt',
           construct: 'z.date()',
           instead: 'z.iso.datetime()',
-          alsoIn: ['events.Second@1'],
+          alsoIn: [],
         },
       ],
     });

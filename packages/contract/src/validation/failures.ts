@@ -85,7 +85,7 @@ export type DeclarationFailure = {
   readonly declaration: unknown;
 };
 
-/** A construct the walker refuses, once for the one schema it sits in, however many sites reach it. */
+/** A construct the walker refuses, once for the one schema it sits in, however many places reach it. */
 export type NotAllowedFailure = {
   readonly kind: 'not-allowed';
   readonly site: Site;
@@ -94,7 +94,7 @@ export type NotAllowedFailure = {
   readonly instead?: string;
   /** The declaration the failure sits in, none when the Snapshot, not a declaration, is judged. */
   readonly declaration: unknown;
-  /** The other sites that reach the same schema, in code point order. */
+  /** The other places that reach the schema refused, a place inside a schema with an id counted as its `defs.<id>`, in code point order. */
   readonly alsoIn: readonly Site[];
   /** The origin as the Snapshot writes it, `<package>@<version>#<name>`, when a Definitions Package declares the schema. */
   readonly origin: string | undefined;

@@ -151,6 +151,7 @@ export function contextsOf(): readonly Context[] {
 
 /** A context's declarations, none when zod refuses to build the schema around the slot. */
 export function declaredIn(context: Context, slot: Schema | undefined): Declarations | null {
+  defCount = 0;
   try {
     return context.declare(slot);
   } catch {

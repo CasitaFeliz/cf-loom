@@ -142,7 +142,7 @@ function snapshotSegmentsOf(step: Step): Path {
   }
 }
 
-/** How a recursive schema is named on a line, as a failure's site or where a Change's path starts: `defs.<id>`. */
+/** How a schema with an id is named on a line, as a failure's site or where a Change's path starts: `defs.<id>`. */
 export function defTextOf(name: string): string {
   return `defs.${tokenOf(name)}`;
 }

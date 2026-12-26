@@ -1,10 +1,14 @@
 import type * as core from 'zod/v4/core';
 import type { Memos } from './memos.ts';
 import type { Remembered } from './remembered.ts';
-import type { Outline, ReachedSchema, Walked } from './walked.ts';
+import type { Outline, Reached, ReachedSchema, Walked } from './walked.ts';
 
 /** A schema the walk enters, where it sits and the id its own metadata gives it. */
-export type Entering = ReachedSchema & { readonly id: string | undefined };
+export type Entering = ReachedSchema & {
+  readonly id: string | undefined;
+  /** Where what the schema holds, and what is refused of it, is placed: `defs.<id>` for a schema with its own id, else `at`. */
+  readonly inside: Reached;
+};
 
 /**
  * A schema the walk entered: its place in the search for strongly connected groups and, once
@@ -12,6 +16,11 @@ export type Entering = ReachedSchema & { readonly id: string | undefined };
  */
 export type Entered = Entering & {
   readonly index: number;
+  /**
+   * How deep it sits as the author wrote it: 1 for a root or a schema with its own id, which starts
+   * a count of its own as its def is a node of its own, else one more than the schema above it.
+   */
+  readonly writtenDepth: number;
   /** Its index in `ancestors` while it is on the walk's path. */
   readonly depth: number;
   /** The same schema's deepest entry on the path when this one was entered, if the schema was on it. */
@@ -39,14 +48,15 @@ export type State = {
   /** Every schema entered whose group is still open, in walk order. */
   readonly open: Entered[];
   readonly remembered: Remembered;
-  readonly schemaById: Map<string, core.$ZodType>;
+  /** The entry that wrote each id. */
+  readonly entryById: Map<string, Entered>;
   readonly memos: Memos;
   count: number;
 };
 
 /** Whether the walk answers the schema from memory from now on: a def, or a failure kept for its uses. */
 export function isRemembered(state: State, schema: core.$ZodType): boolean {
-  return state.remembered.enteredOf(schema)?.answer !== undefined;
+  return state.remembered.answeredOf(schema) !== undefined;
 }
 
 /**

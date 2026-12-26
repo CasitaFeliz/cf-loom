@@ -670,12 +670,34 @@ describe('cf-loom generate', () => {
 
     const ran = cfLoom(project, 'generate');
 
-    const at = `src/contract/ping.endpoint.ts: endpoints.GET /ping (ping) success.body${'.next'.repeat(3_000)}`;
+    const at = 'src/contract/ping.endpoint.ts: defs.level2999 next';
     expect(ran).toEqual({
       status: 1,
       stdout: '',
       stderr: `${at} not allowed: z.date() (use z.iso.datetime())\n`,
     });
+  });
+
+  test('one recursive schema with no id that three defs hold is one line', () => {
+    const body = [
+      '(() => {',
+      '  const comment: z.ZodType = z.object({ get replies() { return z.array(comment); } });',
+      '  const holding = (id: string) => {',
+      '    const def: z.ZodType = z',
+      '      .object({ comment, get more() { return z.array(def); } })',
+      '      .meta({ id });',
+      '    return def;',
+      '  };',
+      "  return z.object({ a: holding('album'), b: holding('photo'), c: holding('post') });",
+      '})()',
+    ].join('\n');
+    const project = aProject({ 'cf-loom.config.ts': config, ...aRoot({ body }) });
+
+    const ran = cfLoom(project, 'generate');
+
+    const stderr =
+      'src/contract/ping.endpoint.ts: defs.album comment.replies[] not allowed: a cycle without .meta({ id }) (use .meta({ id })) (also in defs.photo and defs.post)\n';
+    expect(ran).toEqual({ status: 1, stdout: '', stderr });
   });
 
   test('a Root that fails to load is a tooling error', () => {
@@ -2459,7 +2481,7 @@ describe('cf-loom generate: a value zod cannot parse within the call stack', () 
 
     const ran = cfLoom(project, 'generate');
 
-    const at = 'src/contract/ping.endpoint.ts: endpoints.GET /ping (ping) success.body';
+    const at = 'src/contract/ping.endpoint.ts: defs.tree';
     const stderr = `${at} not allowed: an example the schema refuses (examples[0])\n`;
     expect(ran).toEqual({ status: 1, stdout: '', stderr });
   });
@@ -2606,7 +2628,7 @@ describe('cf-loom generate: a Definitions Package’s Root', () => {
       status: 1,
       stdout: '',
       stderr:
-        'src/definitions/index.ts: exports.money not allowed: .meta({ id: "money" }) on a schema that lies on no cycle (use .meta({ id }) only on a recursive schema)\n',
+        'src/definitions/index.ts: defs.money not allowed: .meta({ id: "money" }) on a schema that lies on no cycle (use .meta({ id }) only on a recursive schema)\n',
     });
   });
 });
