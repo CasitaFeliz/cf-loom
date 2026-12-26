@@ -333,7 +333,7 @@ describe('handle', () => {
   test('a Handler of one Endpoint is not a Handler of another', () => {
     const getOrderHandler = handle(getOrder, () => reject(notFound));
 
-    // @ts-expect-error TS2719 a Handler is nominal over its declaration
+    // @ts-expect-error TS2322 a Handler is nominal over its declaration
     const findOrderHandler: EndpointHandler<typeof findOrder> = getOrderHandler;
 
     expect(findOrderHandler.declaration).toBe(getOrder);

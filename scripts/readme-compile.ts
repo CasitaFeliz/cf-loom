@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
-import { API, type Program } from 'typescript/unstable/sync';
+import { API, type Program } from 'typescript/sync';
 import type { Project } from './readme-project.ts';
 
 /** One diagnostic of `tsc`: the file and row it names, when it names one, with its code and message. */
@@ -56,7 +56,9 @@ export function freeNamesOf(directory: string, project: Project): Map<string, Se
   const api = new API({});
   try {
     const config = join(directory, 'tsconfig.json');
-    const program = api.updateSnapshot({ openProjects: [config] }).getProject(config)?.program;
+    const program = api
+      .createSnapshot({ openProjects: [config] })
+      .getConfiguredProject(config)?.program;
     if (program === undefined) {
       throw new Error(`${config} is not a TypeScript project`);
     }
