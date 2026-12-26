@@ -482,6 +482,75 @@ describe('serve: what it checks before the first request', () => {
     expect(serving).toThrow('endpoints.GET /since (since) input.query.at not allowed: z.date()');
   });
 
+  test('a cycle no id names in a query param two Endpoints share is one line, naming both', () => {
+    const filter: z.ZodType = z.object({
+      get next() {
+        return z.array(filter);
+      },
+    });
+    const anEndpoint = (name: string) =>
+      defineEndpoint({
+        name,
+        method: 'GET',
+        path: `/${name}`,
+        visibility: 'public',
+        description: 'Filtered',
+        input: { query: z.object({ filter }) as never },
+        success: { status: 204 },
+      });
+    const first = anEndpoint('first');
+    const second = anEndpoint('second');
+    const withFilters = defineService({
+      name: 'orders-service',
+      groups: [defineGroup({ name: 'orders', description: 'Orders', endpoints: [first, second] })],
+    });
+
+    const serving = () =>
+      serve(
+        withFilters,
+        {
+          endpoints: {
+            first: handle(first, () => success(first)),
+            second: handle(second, () => success(second)),
+          },
+          guards: {},
+        },
+        {},
+      );
+
+    const lines = refusalOf(serving).split(lineBreakPattern);
+    expect(lines.filter((line) => line.includes('a cycle without'))).toEqual([
+      'endpoints.GET /first (first) input.query.filter.next[] not allowed: a cycle without .meta({ id }) (use .meta({ id })) (also in endpoints.GET /second (second))',
+    ]);
+  });
+
+  test('an id on a query param is refused at the def it names', () => {
+    const lookup = defineEndpoint({
+      name: 'lookup',
+      method: 'GET',
+      path: '/lookup',
+      visibility: 'public',
+      description: 'Looks one up',
+      input: { query: z.object({ sku: z.string().meta({ id: 'sku' }) }) },
+      success: { status: 204 },
+    });
+    const withLookup = defineService({
+      name: 'orders-service',
+      groups: [defineGroup({ name: 'orders', description: 'Orders', endpoints: [lookup] })],
+    });
+
+    const serving = () =>
+      serve(
+        withLookup,
+        { endpoints: { lookup: handle(lookup, () => success(lookup)) }, guards: {} },
+        {},
+      );
+
+    expect(serving).toThrow(
+      'defs.sku not allowed: .meta({ id: "sku" }) on a schema that lies on no cycle (use .meta({ id }) only on a recursive schema)',
+    );
+  });
+
   test('a text part that fails beside a rule of its own throws both, as generate words them', () => {
     const since = defineEndpoint({
       name: 'since',

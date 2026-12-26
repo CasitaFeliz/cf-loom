@@ -130,13 +130,13 @@ export function validateRoot(root: Root, rootPackage: RootPackage): ValidatedRoo
     ...declarationFailures(declarations),
     ...packageNameFailures(root, rootPackage.packageName),
     ...exportFailures(declarations, rootExports),
-    ...provenanceFailures(declarations, packages, walked.met),
+    ...provenanceFailures(declarations, packages, walked),
     ...dependencyPackageFailures(declarations, contractPackages),
     ...codeOnceFailures(declarations, packages),
     ...slots.failures,
     ...schemaFailures(declarations, nodes),
     ...textPartFailures(nodes),
-    ...notAllowedFailuresOf(refusals, walked.memoOf),
+    ...notAllowedFailuresOf(refusals, walked.memoOf, walked.defStandings),
   ];
   if (failures.length > 0) {
     return invalid(failures);

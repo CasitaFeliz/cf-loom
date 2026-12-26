@@ -7,7 +7,7 @@ import {
   defineService,
   type Endpoint,
 } from '../index.ts';
-import { walkedTextPartsOf } from '../internal/index.ts';
+import { failureLineOf, walkedTextPartsOf } from '../internal/index.ts';
 
 const userToken = defineGuard({
   name: 'userToken',
@@ -105,5 +105,24 @@ describe('walkedTextPartsOf', () => {
     const walked = walkedTextPartsOf(contractOf(lookup));
 
     expect(walked).toMatchObject({ kind: 'invalid', failures: [{ rule: 'not-an-object-schema' }] });
+  });
+
+  test('refuses an id on a query param at the def it names', () => {
+    const lookup = defineEndpoint({
+      name: 'lookup',
+      method: 'GET',
+      path: '/lookup',
+      visibility: 'public',
+      description: 'Looks one up',
+      input: { query: z.object({ sku: z.string().meta({ id: 'sku' }) }) },
+      success: { status: 204 },
+    });
+
+    const walked = walkedTextPartsOf(contractOf(lookup));
+
+    const failures = walked.kind === 'invalid' ? walked.failures.map(failureLineOf) : [];
+    expect(failures).toEqual([
+      'defs.sku not allowed: .meta({ id: "sku" }) on a schema that lies on no cycle (use .meta({ id }) only on a recursive schema)',
+    ]);
   });
 });

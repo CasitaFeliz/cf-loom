@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { z } from 'zod';
 import { orderOf, orders } from '../../test/growth.ts';
+import { cycleMeetingsOf, reentryGraph } from '../../test/random-reentries.ts';
 import { seededNext } from '../../test/random-schemas.ts';
 import { anInstalledPackage, aRootPackage } from '../../test/root-package.ts';
 import {
@@ -82,19 +83,17 @@ function dateTree() {
 
 describe('failure lines: a schema in a recursive def, reached from several sites', () => {
   test.for([
-    ['declared in code point order', ['a', 'z']],
-    ['declared against it', ['z', 'a']],
-  ] as const)('a date in a def is one line at the first site, %s', ([, order]) => {
+    ['in code point order', ['a', 'z']],
+    ['against it', ['z', 'a']],
+  ] as const)('a date in a def is one line at the def, its Endpoints declared %s', ([, order]) => {
     const tree = dateTree();
     const routes = { a: ['alpha', 'GET /a'], z: ['zed', 'GET /z'] } as const;
     const endpoints = order.map((key) => anEndpoint(routes[key][0], routes[key][1], { t: tree }));
 
-    expect(linesOf(serviceWith(endpoints))).toEqual([
-      `endpoints.GET /a (alpha) success.body.t.at ${date} (also in endpoints.GET /z (zed))`,
-    ]);
+    expect(linesOf(serviceWith(endpoints))).toEqual([`defs.tree at ${date}`]);
   });
 
-  test('a cycle no id names is a line at each site that meets it', () => {
+  test('a cycle no id names is one line at its first site, naming the others', () => {
     const category: z.ZodType = z.object({
       get children() {
         return z.array(category);
@@ -106,50 +105,48 @@ describe('failure lines: a schema in a recursive def, reached from several sites
     ];
 
     expect(linesOf(serviceWith(endpoints))).toEqual([
-      'endpoints.GET /z (zed) success.body.c.children[] not allowed: a cycle without .meta({ id }) (use .meta({ id }))',
-      'endpoints.GET /a (alpha) success.body.l.c.children[] not allowed: a cycle without .meta({ id }) (use .meta({ id }))',
+      `endpoints.GET /a (alpha) success.body.l.c.children[] ${unnamedCycle} (also in endpoints.GET /z (zed))`,
     ]);
   });
 
-  test('a def shared by an Event and an Endpoint is one line naming both', () => {
+  test('a def shared by an Event and an Endpoint is one line at the def', () => {
     const tree = dateTree();
 
     const lines = linesOf(
       serviceWith([anEndpoint('alpha', 'GET /a', { t: tree })], [anEvent('Grew', { t: tree })]),
     );
 
-    expect(lines).toEqual([
-      `endpoints.GET /a (alpha) success.body.t.at ${date} (also in events.Grew@1)`,
-    ]);
+    expect(lines).toEqual([`defs.tree at ${date}`]);
   });
 
-  test.for(['a', 'z'] as const)('nested defs are one line, with %s declared first', (first) => {
-    const inner: z.ZodType = z
-      .object({
-        at: z.date(),
-        get children() {
-          return z.array(inner);
-        },
-      })
-      .meta({ id: 'inner' });
-    const outer: z.ZodType = z
-      .object({
-        i: inner,
-        get more() {
-          return z.array(outer);
-        },
-      })
-      .meta({ id: 'outer' });
-    const endpoints = {
-      a: anEndpoint('alpha', 'GET /a', { x: inner }),
-      z: anEndpoint('zed', 'GET /z', { y: outer }),
-    };
-    const ordered = first === 'a' ? [endpoints.a, endpoints.z] : [endpoints.z, endpoints.a];
+  test.for(['a', 'z'] as const)(
+    'nested defs are told from the inner one, with %s first',
+    (first) => {
+      const inner: z.ZodType = z
+        .object({
+          at: z.date(),
+          get children() {
+            return z.array(inner);
+          },
+        })
+        .meta({ id: 'inner' });
+      const outer: z.ZodType = z
+        .object({
+          i: inner,
+          get more() {
+            return z.array(outer);
+          },
+        })
+        .meta({ id: 'outer' });
+      const endpoints = {
+        a: anEndpoint('alpha', 'GET /a', { x: inner }),
+        z: anEndpoint('zed', 'GET /z', { y: outer }),
+      };
+      const ordered = first === 'a' ? [endpoints.a, endpoints.z] : [endpoints.z, endpoints.a];
 
-    expect(linesOf(serviceWith(ordered))).toEqual([
-      `endpoints.GET /a (alpha) success.body.x.at ${date} (also in endpoints.GET /z (zed))`,
-    ]);
-  });
+      expect(linesOf(serviceWith(ordered))).toEqual([`defs.inner at ${date}`]);
+    },
+  );
 
   test('a def of a Definitions Package says where it is declared', () => {
     const tree = dateTree();
@@ -157,7 +154,7 @@ describe('failure lines: a schema in a recursive def, reached from several sites
     const endpoints = [anEndpoint('alpha', 'GET /a', { t: tree })];
 
     expect(linesOf(serviceWith(endpoints), { packages: [installed] })).toEqual([
-      `endpoints.GET /a (alpha) success.body.t.at ${date} (declared in @org/definitions@4.2.0#tree)`,
+      `defs.tree at ${date} (declared in @org/definitions@4.2.0#tree)`,
     ]);
   });
 });
@@ -172,43 +169,27 @@ describe('failure lines: an open union or intersection, reached from several sit
     ]);
   });
 
-  test('a union in a def used by two Endpoints is one line at the first Endpoint, never at the def', () => {
-    const tree: z.ZodType = z
-      .object({
-        k: z.union([openEnum(['a']), z.number()]),
-        get children() {
-          return z.array(tree);
-        },
-      })
-      .meta({ id: 'tree' });
-    const endpoints = [
-      anEndpoint('zed', 'GET /z', { t: tree }),
-      anEndpoint('alpha', 'GET /a', { t: tree }),
-    ];
+  test.for(['before', 'after'] as const)(
+    'a union in a def used by two Endpoints, written %s the list, is one line at the def',
+    (written) => {
+      const choice = z.union([openEnum(['a']), z.number()]);
+      const tree: z.ZodType = z
+        .object({
+          ...(written === 'before' && { k: choice }),
+          get children() {
+            return z.array(tree);
+          },
+          ...(written === 'after' && { k: choice }),
+        })
+        .meta({ id: 'tree' });
+      const endpoints = [
+        anEndpoint('zed', 'GET /z', { t: tree }),
+        anEndpoint('alpha', 'GET /a', { t: tree }),
+      ];
 
-    expect(linesOf(serviceWith(endpoints))).toEqual([
-      `endpoints.GET /a (alpha) success.body.t.k ${unionIsRefused} (also in endpoints.GET /z (zed))`,
-    ]);
-  });
-
-  test('a union that is the last field of a def used by two Endpoints is one line at the first Endpoint, never at the def', () => {
-    const tree: z.ZodType = z
-      .object({
-        get children() {
-          return z.array(tree);
-        },
-        k: z.union([openEnum(['a']), z.number()]),
-      })
-      .meta({ id: 'tree' });
-    const endpoints = [
-      anEndpoint('zed', 'GET /z', { t: tree }),
-      anEndpoint('alpha', 'GET /a', { t: tree }),
-    ];
-
-    expect(linesOf(serviceWith(endpoints))).toEqual([
-      `endpoints.GET /a (alpha) success.body.t.k ${unionIsRefused} (also in endpoints.GET /z (zed))`,
-    ]);
-  });
+      expect(linesOf(serviceWith(endpoints))).toEqual([`defs.tree k ${unionIsRefused}`]);
+    },
+  );
 
   test('an intersection shared by two Endpoints is one line naming the other', () => {
     const both = z.intersection(
@@ -298,14 +279,12 @@ describe('failure lines: defs that hold defs', () => {
   test.for([
     ['a', 'b'],
     ['b', 'a'],
-  ] as const)('a date in one of two defs is told from the first place, declared %s', (order) => {
+  ] as const)('a date in one of two defs is told from that def, declared %s', (order) => {
     const endpoints = mutualPair();
 
     const lines = linesOf(serviceWith(order.map((key) => endpoints[key])));
 
-    expect(lines).toEqual([
-      `endpoints.GET /a (a) success.body.d.e.x ${date} (also in endpoints.GET /b (b))`,
-    ]);
+    expect(lines).toEqual([`defs.eDef x ${date}`]);
   });
 
   /** A chain of defs, each holding the next at two fields, so a body reaches the last by 2^depth paths. */
@@ -318,15 +297,15 @@ describe('failure lines: defs that hold defs', () => {
   }
 
   const levels = 24;
-  const deepest = `success.body.t.${'a.'.repeat(levels)}leaf`;
+  const deepest = `defs.d${levels} leaf`;
 
   test.for([
     ['a valid union', () => z.union([z.string(), z.number()]), []],
-    ['a date', () => z.date(), [`endpoints.GET /a (alpha) ${deepest} ${date}`]],
+    ['a date', () => z.date(), [`${deepest} ${date}`]],
     [
       'an open union',
       () => z.union([openEnum(['x', 'y']), z.number()]),
-      [`endpoints.GET /a (alpha) ${deepest} ${unionIsRefused}`],
+      [`${deepest} ${unionIsRefused}`],
     ],
   ] as const)(
     '%s in the last of 24 defs, each holding the next twice, is told once',
@@ -454,12 +433,9 @@ describe('failure lines: a cycle of two schemas no id names', () => {
     },
   );
 
-  test.for([
-    ['a first', 'b.a'],
-    ['the def first', 'b.c.back.b.a'],
-  ] as const)(
-    'holding a def that reaches back, its fields %s, tells the cycle where it closes',
-    ([order, path]) => {
+  test.for(['a first', 'the def first'] as const)(
+    'holding a def that reaches back, its fields %s, is one line naming the def and the Endpoint',
+    (order) => {
       const first: z.ZodType = z.object({
         get b() {
           return second;
@@ -496,7 +472,7 @@ describe('failure lines: a cycle of two schemas no id names', () => {
 
       const lines = linesOf(serviceWith([answering('alpha', 'GET /a', first)]));
 
-      expect(lines).toEqual([`endpoints.GET /a (alpha) success.body.${path} ${unnamedCycle}`]);
+      expect(lines).toEqual([`defs.c back.b.a ${unnamedCycle} (also in endpoints.GET /a (alpha))`]);
     },
   );
 
@@ -504,27 +480,23 @@ describe('failure lines: a cycle of two schemas no id names', () => {
     ['the cycle', 'the def'],
     ['the def', 'the cycle'],
   ] as const)(
-    'reached through a def another declaration holds, declared %s first, is told as each declaration alone tells it',
+    'reached through a def another declaration holds, declared %s first, is one line at the def',
     (order) => {
       const { cycle, def } = cycleThroughDef();
       const declarations = {
         'the cycle': answering('alpha', 'GET /a', cycle),
         'the def': answering('gamma', 'GET /c', def),
       };
-      const ordered = order.map((key) => declarations[key]);
 
-      const lines = linesOf(serviceWith(ordered));
+      const lines = linesOf(serviceWith(order.map((key) => declarations[key])));
 
-      const alone = ordered.flatMap((declaration) => linesOf(serviceWith([declaration])));
-      expect(cycleLinesOf(lines)).toEqual(cycleLinesOf(alone));
+      expect([...lines].sort()).toEqual([
+        `defs.c back.b.a ${unnamedCycle} (also in endpoints.GET /a (alpha))`,
+        `defs.c when ${date}`,
+      ]);
     },
   );
 });
-
-/** The lines that refuse a cycle no id names, in code point order. */
-function cycleLinesOf(lines: readonly string[]): readonly string[] {
-  return lines.filter((line) => line.includes(unnamedCycle)).sort();
-}
 
 /** `cycle` holding `second`, which holds the def `def` before `cycle` again; `def` holds a date and reaches back to `cycle`. */
 function cycleThroughDef() {
@@ -541,8 +513,8 @@ function cycleThroughDef() {
       return cycle;
     },
   });
-  const def: z.ZodType = z
-    .object({
+  const def: z.ZodType = named(
+    z.object({
       when: z.date(),
       get back() {
         return cycle;
@@ -550,12 +522,379 @@ function cycleThroughDef() {
       get kids() {
         return z.array(def);
       },
-    })
-    .meta({ id: 'c' });
+    }),
+    'c',
+  );
   return { cycle, def };
 }
 
+/** A schema with the id given that holds the fields given and a list of itself. */
+function looped(id: string, fields: Readonly<Record<string, z.ZodType>>): z.ZodType {
+  const def: z.ZodType = z
+    .object({
+      ...fields,
+      get kids() {
+        return z.array(def);
+      },
+    })
+    .meta({ id });
+  return def;
+}
+
+/** A cycle no id names, holding the fields given before the list of itself. */
+function unnamed(fields: Readonly<Record<string, z.ZodType>>): z.ZodType {
+  const cycle: z.ZodType = z.object({
+    ...fields,
+    get next() {
+      return z.array(cycle);
+    },
+  });
+  return cycle;
+}
+
+const onNoCycle = (id: string) =>
+  `not allowed: .meta({ id: "${id}" }) on a schema that lies on no cycle (use .meta({ id }) only on a recursive schema)`;
+
+const nodeless =
+  'not allowed: a cycle through z.lazy(), unions and intersections alone, which zod cannot parse';
+
+describe('failure lines: what a schema with an id refuses of itself', () => {
+  test('a def that admits null is told at the def', () => {
+    const node: z.ZodType = z
+      .object({
+        get next() {
+          return node;
+        },
+      })
+      .nullable()
+      .meta({ id: 'node' });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { n: node })]));
+
+    expect(lines).toEqual([
+      'defs.node not allowed: .meta({ id: "node" }) on a schema that admits null (use .meta({ id }) on the schema inside, and .nullable() on each use)',
+    ]);
+  });
+
+  test('a refused id is told at the def it names', () => {
+    const tree = looped('2-tree', {});
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { t: tree })]));
+
+    expect(lines).toEqual([
+      'defs.2-tree not allowed: .meta({ id: "2-tree" }) (use a camelCase name)',
+    ]);
+  });
+
+  test.for(['cc', 'bb'] as const)(
+    'a nodeless cycle is told at its id first in code point order, entered at %s',
+    (entry) => {
+      const first: z.ZodType = z.lazy(() => second).meta({ id: 'cc' });
+      const second: z.ZodType = z.lazy(() => first).meta({ id: 'bb' });
+      const schema = entry === 'cc' ? first : second;
+
+      const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { n: schema })]));
+
+      expect(lines).toEqual([`defs.bb ${nodeless}`]);
+    },
+  );
+
+  test('an id on a schema on no cycle is told at the def, with what it holds below it', () => {
+    const money = z.object({ at: z.date() }).meta({ id: 'money' });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { m: money })]));
+
+    expect(lines).toEqual([`defs.money ${onNoCycle('money')}`, `defs.money at ${date}`]);
+  });
+
+  test.for([
+    ['the first Endpoint', ['a', 'z']],
+    ['the second Endpoint', ['z', 'a']],
+  ] as const)(
+    'two schemas with one id put what each holds at one def, the shared lines from the first declaration, with %s listed first',
+    ([, order]) => {
+      const declared = {
+        a: anEndpoint('alpha', 'GET /a', { x: looped('money', { at: z.date(), own: z.any() }) }),
+        z: anEndpoint('zed', 'GET /z', {
+          y: looped('money', { at: z.date(), its: z.set(z.string()) }),
+        }),
+      };
+
+      const refusals = refusalsOf(serviceWith(order.map((key) => declared[key])));
+
+      const told = refusals.map(({ line, declaration }) => [
+        line,
+        declaration === declared.a ? 'a' : 'z',
+      ]);
+      expect([...told].sort()).toEqual([
+        ['defs.money at not allowed: z.date() (use z.iso.datetime())', 'a'],
+        ['defs.money its not allowed: z.set()', 'z'],
+        ['defs.money not allowed: two schemas with .meta({ id: "money" })', 'a'],
+        ['defs.money own not allowed: z.any() (use z.record() or z.json())', 'a'],
+      ]);
+    },
+  );
+
+  test('a refused id below a cycle no id names keeps what its schema holds at its def', () => {
+    const note = z.object({ at: z.date() }).meta({ id: 'a-note' });
+    const cycle = unnamed({ note });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { f: cycle })]));
+
+    expect([...lines].sort()).toEqual([
+      'defs.a-note at not allowed: z.date() (use z.iso.datetime())',
+      'defs.a-note not allowed: .meta({ id: "a-note" }) (use a camelCase name)',
+      `endpoints.GET /a (alpha) success.body.f.next[] ${unnamedCycle}`,
+    ]);
+  });
+
+  test('an id on a field’s .optional() is told at its field’s place', () => {
+    const field = z.string().optional().meta({ id: 'note' });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { f: field })]));
+
+    expect(lines).toEqual([
+      'endpoints.GET /a (alpha) success.body.f not allowed: .meta({ id }) on .optional() (use .meta({ id }) on the schema inside)',
+    ]);
+  });
+});
+
+describe('failure lines: a schema with no id, held by several places', () => {
+  test('one held by two defs and an Endpoint is one line at the first def, naming the other places', () => {
+    const shared = z.object({ at: z.date() });
+
+    const lines = linesOf(
+      serviceWith([
+        anEndpoint('alpha', 'GET /a', {
+          s: shared,
+          x: looped('xx', { l: shared }),
+          y: looped('yy', { l: shared }),
+        }),
+      ]),
+    );
+
+    expect(lines).toEqual([`defs.xx l.at ${date} (also in defs.yy and endpoints.GET /a (alpha))`]);
+  });
+
+  test('a cycle no id names that two defs hold is one line at the first', () => {
+    const cycle = unnamed({});
+    const held: z.ZodType = z.object({ back: cycle });
+
+    const lines = linesOf(
+      serviceWith([
+        anEndpoint('alpha', 'GET /a', {
+          y: looped('yy', { l: held }),
+          x: looped('xx', { l: held }),
+        }),
+      ]),
+    );
+
+    expect(lines).toEqual([`defs.xx l.back.next[] ${unnamedCycle} (also in defs.yy)`]);
+  });
+
+  test.for([
+    ['side by side', {}],
+    ['with another export between them', { ab: z.string() }],
+  ] as const)(
+    'one exported under two names, %s, is one line for each refusal, naming the other',
+    ([, between]) => {
+      const cycle = unnamed({ at: z.date() });
+      const rootExports = { a: cycle, ...between, b: cycle };
+
+      const lines = linesOf(defineDefinitions({}), { rootExports });
+
+      expect(lines).toEqual([
+        `exports.a at ${date} (also in exports.b)`,
+        `exports.a next[] ${unnamedCycle} (also in exports.b)`,
+      ]);
+    },
+  );
+
+  test.for([
+    ['the cycle with the dropped id first', ['GET /a', 'GET /z']],
+    ['the other cycle first', ['GET /z', 'GET /a']],
+  ] as const)(
+    'met again on two cycles, one through a dropped id, is one line with the hint of its first place, %s',
+    ([, [throughA, throughB]]) => {
+      const hub: z.ZodType = z.object({
+        get b() {
+          return dropped;
+        },
+        get c() {
+          return plain;
+        },
+      });
+      const dropped: z.ZodType = z
+        .object({
+          get self() {
+            return z.array(dropped);
+          },
+          get a() {
+            return hub;
+          },
+        })
+        .meta({ id: 'lost' })
+        .describe('d');
+      const plain: z.ZodType = z.object({
+        get a() {
+          return hub;
+        },
+      });
+
+      const lines = linesOf(
+        serviceWith([
+          anEndpoint('alpha', throughA, { q: hub }),
+          anEndpoint('zed', throughB, { q: dropped }),
+        ]),
+      );
+
+      const first = throughA === 'GET /a' ? 'b.a' : 'a.c.a';
+      const hint =
+        throughA === 'GET /a'
+          ? '(use .meta({ id: "lost" }) last: zod drops it at any later call)'
+          : '(use .meta({ id }))';
+      expect(lines.filter((line) => line.includes(`.q.${first} `))).toEqual([
+        expect.stringContaining(
+          `success.body.q.${first} not allowed: a cycle without .meta({ id }) ${hint} (also in `,
+        ),
+      ]);
+    },
+  );
+
+  test.for(['d', 'next'] as const)(
+    'one on a cycle, entered again inside a def it holds, gives the same lines with %s written first',
+    (first) => {
+      const dFirst: z.ZodType = z.object({
+        at: z.date(),
+        get d() {
+          return def;
+        },
+        get next() {
+          return z.array(outer);
+        },
+      });
+      const nextFirst: z.ZodType = z.object({
+        at: z.date(),
+        get next() {
+          return z.array(outer);
+        },
+        get d() {
+          return def;
+        },
+      });
+      const outer = first === 'd' ? dFirst : nextFirst;
+      const def = looped('dd', {
+        get back() {
+          return outer;
+        },
+      });
+
+      const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { s: outer })]));
+
+      expect([...lines].sort()).toEqual([
+        `defs.dd back.at ${date} (also in endpoints.GET /a (alpha))`,
+        `defs.dd back.next[] ${unnamedCycle} (also in endpoints.GET /a (alpha))`,
+      ]);
+    },
+  );
+
+  test('a cycle no id names that holds a date, at two fields of a body, is told at the first', () => {
+    const cycle = unnamed({ at: z.date() });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { z: cycle, a: cycle })]));
+
+    expect(lines).toEqual([
+      `endpoints.GET /a (alpha) success.body.a.at ${date}`,
+      `endpoints.GET /a (alpha) success.body.a.next[] ${unnamedCycle}`,
+    ]);
+  });
+});
+
+describe('failure lines: the file and the package of what sits at a def', () => {
+  test.for([
+    ['a def holding a cycle no id names', () => looped('dd', { l: unnamed({}) })],
+    ['a refused id on no cycle', () => z.object({ a: z.string() }).meta({ id: '2-x' })],
+    [
+      'a def held only inside another',
+      () => looped('outer', { i: looped('inner', { at: z.date() }) }),
+    ],
+  ] as const)(
+    'the file of %s is that of the first declaration in code point order that reaches it',
+    ([, make]) => {
+      const held = make();
+      const later = anEndpoint('zed', 'GET /z', { t: held });
+      const earlier = anEndpoint('alpha', 'GET /a', { t: held });
+
+      const refusals = refusalsOf(serviceWith([later, earlier]));
+
+      expect(refusals.length).toBeGreaterThan(0);
+      expect(refusals.map(({ declaration }) => declaration === earlier)).not.toContain(false);
+    },
+  );
+
+  test.for([
+    ['the export', 'the field'],
+    ['the field', 'the export'],
+  ] as const)(
+    'a def a package declares only inside an export, reached through it and directly, names that export, with %s first',
+    (order) => {
+      const inner = looped('inner', { at: z.date() });
+      const wrapper = z.object({ i: inner });
+      const installed = anInstalledPackage(defineDefinitions({}), { wrapper });
+      const fields = { 'the export': wrapper, 'the field': inner };
+      const body = Object.fromEntries(order.map((key, index) => [`f${index}`, fields[key]]));
+
+      const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', body)]), {
+        packages: [installed],
+      });
+
+      expect(lines).toEqual([`defs.inner at ${date} (declared in @org/definitions@4.2.0#wrapper)`]);
+    },
+  );
+
+  test('a def a package exports names its own export', () => {
+    const inner = looped('inner', { at: z.date() });
+    const wrapper = z.object({ i: inner });
+    const installed = anInstalledPackage(defineDefinitions({}), { wrapper, inner });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { w: wrapper })]), {
+      packages: [installed],
+    });
+
+    expect(lines).toEqual([`defs.inner at ${date} (declared in @org/definitions@4.2.0#inner)`]);
+  });
+
+  test('a def two packages export is told at the def, with what a schema inside it holds', () => {
+    const held = z.object({ a: z.string() });
+    const def = looped('dd', { h: held });
+    const one = anInstalledPackage(defineDefinitions({}), { def, held });
+    const two = anInstalledPackage(
+      defineDefinitions({}),
+      { def, held },
+      { packageName: '@org/two' },
+    );
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { t: def })]), {
+      packages: [one, two],
+    });
+
+    const ambiguous =
+      'definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/two, and neither imports it from the other';
+    expect(lines).toEqual([`defs.dd ${ambiguous}`, `defs.dd h ${ambiguous}`]);
+  });
+});
+
 type Next = () => number;
+
+/** Every schema with an id the draws build, by that id, so a def can be walked alone. */
+const defsById = new Map<string, z.ZodType>();
+
+/** The schema given the id, and kept to be walked alone. */
+function named(schema: z.ZodType, id: string): z.ZodType {
+  const def = schema.meta({ id });
+  defsById.set(id, def);
+  return def;
+}
 
 function pickOf<Value>(next: Next, values: readonly Value[]): Value {
   return values[Math.floor(next() * values.length)] as Value;
@@ -581,14 +920,15 @@ function anOpenUnion(): z.ZodType {
 
 /** A def with an id of its own, holding the fields given and a list of itself. */
 function aDef(id: string, fields: Readonly<Record<string, z.ZodType>>): z.ZodType {
-  const def: z.ZodType = z
-    .object({
+  const def: z.ZodType = named(
+    z.object({
       ...fields,
       get kids() {
         return z.array(def);
       },
-    })
-    .meta({ id });
+    }),
+    id,
+  );
   return def;
 }
 
@@ -600,21 +940,23 @@ function aVariant(next: Next): z.ZodObject {
 
 /** Two defs that hold each other, entered at either. */
 function aMutualPair(next: Next, id: string): z.ZodType {
-  const either: z.ZodType = z
-    .object({
+  const either: z.ZodType = named(
+    z.object({
       x: aLeaf(next),
       get d() {
         return other;
       },
-    })
-    .meta({ id: `${id}e` });
-  const other: z.ZodType = z
-    .object({
+    }),
+    `${id}e`,
+  );
+  const other: z.ZodType = named(
+    z.object({
       get e() {
         return either;
       },
-    })
-    .meta({ id });
+    }),
+    id,
+  );
   return next() < 0.5 ? other : either;
 }
 
@@ -654,6 +996,11 @@ function anUnnamedPair(next: Next): readonly z.ZodType[] {
   return [first, z.object({ q: second })];
 }
 
+/** A schema with no id held by two defs. */
+function heldByTwoDefs(held: z.ZodType, id: string): z.ZodType {
+  return z.object({ p: aDef(`${id}p`, { l: held }), q: aDef(`${id}q`, { l: held }) });
+}
+
 /** What the declarations of a draw share: 1 to 3 schemas, each holding refused constructs. */
 function poolOf(next: Next): readonly z.ZodType[] {
   const idOf = (prefix: string) => `${prefix}${Math.floor(next() * 1e6)}`;
@@ -672,6 +1019,8 @@ function poolOf(next: Next): readonly z.ZodType[] {
       const def = aDef(idOf('g'), { at: aLeaf(next) });
       return z.object({ p: def, q: def });
     },
+    () => heldByTwoDefs(z.object({ a: aLeaf(next) }), idOf('h')),
+    () => heldByTwoDefs(anUnnamedCycle(), idOf('c')),
   ];
   const drawn = Array.from({ length: 1 + Math.floor(next() * 3) }, () => pickOf(next, makers)());
   const withPair = next() < 0.5 ? [...drawn, ...anUnnamedPair(next)] : drawn;
@@ -732,12 +1081,10 @@ function isEvent(declaration: Endpoint | Event): declaration is Event {
   return !('method' in declaration);
 }
 
-/** A line naming the declaration's site, so its site reads as `sitesOf` reads a line's. */
-function lineAt(declaration: Endpoint | Event): string {
-  const site = isEndpoint(declaration)
+function siteNameOf(declaration: Endpoint | Event): string {
+  return isEndpoint(declaration)
     ? `endpoints.${declaration.method} ${declaration.path} (${declaration.name})`
     : `events.${declaration.name}@${declaration.version}`;
-  return `${site} not allowed: `;
 }
 
 /** The `not allowed` lines `generate` prints for a Root. */
@@ -754,15 +1101,13 @@ function constructOf(line: string): string {
   return textOf(line).replace(/^.*? not allowed: /, '');
 }
 
-const siteNames = /endpoints\.(GET \/e\d+) \(e\d+\)|events\.(Ev\d+@1)|(defs\.\w+)/g;
+const siteNames = /endpoints\.GET \/\w+ \(\w+\)|events\.Ev\d+@1|exports\.\w+|defs\.[\w-]+/g;
 
 /** The sites a line names: where it sits, then each site after `also in`. */
 function sitesOf(line: string): readonly string[] {
   const [head = ''] = line.split(' not allowed: ');
   const also = /\(also in (?<sites>.*?)\)(?: \(declared in |$)/.exec(line)?.groups?.['sites'] ?? '';
-  return [...head.matchAll(siteNames), ...also.matchAll(siteNames)].map(
-    ([, endpoint, event, def]) => endpoint ?? event ?? def ?? '',
-  );
+  return [...(head.match(siteNames) ?? []), ...(also.match(siteNames) ?? [])];
 }
 
 /** How many times the lines tell each construct at each site. */
@@ -789,18 +1134,339 @@ function shuffled<Item>(items: readonly Item[], next: Next): readonly Item[] {
   return shuffledItems;
 }
 
+/** A way a field of a random graph holds another of its schemas. */
+const graphHolds: readonly ((held: () => z.ZodType) => z.ZodType)[] = [
+  (held) => held(),
+  (held) => z.array(held()),
+  (held) => held().optional(),
+  (held) => z.union([held(), z.string()]),
+  (held) => z.lazy(held),
+];
+
+/**
+ * A schema of a random graph holding the fields given: with an id, a refused id, an id a later
+ * call drops, or none.
+ */
+function graphSchemaOf(next: Next, fields: Record<string, z.ZodType>, name: string): z.ZodType {
+  const object = z.object(fields);
+  const kind = next();
+  if (kind < 0.3) {
+    return named(object, name);
+  }
+  if (kind < 0.38) {
+    return named(object, `n-${name}`);
+  }
+  return kind < 0.52 ? object.meta({ id: `lost${name}` }).describe('d') : object;
+}
+
+/** A random graph of 2 to 7 object schemas, each holding up to three of them and sometimes a date. */
+function randomGraphOf(next: Next): readonly z.ZodType[] {
+  const size = 2 + Math.floor(next() * 6);
+  const schemas: z.ZodType[] = [];
+  const serial = Math.floor(next() * 1e6);
+  for (let index = 0; index < size; index++) {
+    const fields: Record<string, z.ZodType> = {};
+    for (let field = Math.floor(next() * 4) - 1; field >= 0; field--) {
+      const to = Math.floor(next() * size);
+      const hold = pickOf(next, graphHolds);
+      Object.defineProperty(fields, `h${field}`, {
+        enumerable: true,
+        get: lazily(() => hold(() => schemas[to] as z.ZodType)),
+      });
+    }
+    if (next() < 0.3) {
+      fields['at'] = z.date();
+    }
+    schemas.push(graphSchemaOf(next, fields, `g${serial}x${index}`));
+  }
+  return schemas;
+}
+
+/** 2 to 4 Endpoints, each with two schemas of one random graph in its body. */
+function graphDeclarationsOf(seed: number): readonly (Endpoint | Event)[] {
+  const next = seededNext(seed * 31);
+  const graph = randomGraphOf(next);
+  return Array.from({ length: 2 + Math.floor(next() * 3) }, (_, index) =>
+    answering(
+      `e${index}`,
+      `GET /e${index}`,
+      z.object({ x: pickOf(next, graph), y: pickOf(next, graph) }),
+    ),
+  );
+}
+
+/** The 2 to 5 exports of a draw: schemas of a pool or a graph, often one under several names. */
+function exportsOf(seed: number): Readonly<Record<string, z.ZodType>> {
+  const next = seededNext(seed * 131);
+  const schemas = next() < 0.5 ? poolOf(next) : randomGraphOf(next);
+  const drawn = schemas.slice(0, 3);
+  const names = ['a', 'b', 'c', 'd', 'f'].slice(0, 2 + Math.floor(next() * 4));
+  return Object.fromEntries(names.map((name) => [name, pickOf(next, drawn)]));
+}
+
+/** What one draw declares: the lines of all of it, and of one of its declarations alone, by site. */
+type Declared = {
+  readonly lines: readonly string[];
+  readonly aloneBySite: ReadonlyMap<string, () => readonly string[]>;
+};
+
+function declaredByService(declarations: readonly (Endpoint | Event)[]): Declared {
+  return {
+    lines: refusedLinesOf(rootOf(declarations)),
+    aloneBySite: new Map(
+      declarations.map((declaration) => [
+        siteNameOf(declaration),
+        () => refusedLinesOf(rootOf([declaration])),
+      ]),
+    ),
+  };
+}
+
+function exportedLinesOf(rootExports: Readonly<Record<string, z.ZodType>>): readonly string[] {
+  return linesOf(defineDefinitions({}), { rootExports }).filter((line) =>
+    line.includes(' not allowed: '),
+  );
+}
+
+function declaredByExports(rootExports: Readonly<Record<string, z.ZodType>>): Declared {
+  return {
+    lines: exportedLinesOf(rootExports),
+    aloneBySite: new Map(
+      Object.entries(rootExports).map(([name, schema]) => [
+        `exports.${name}`,
+        () => exportedLinesOf({ [name]: schema }),
+      ]),
+    ),
+  };
+}
+
+/** A line without the hint of a cycle, which is that of the first place that meets it. */
+function withoutHint(line: string): string {
+  return line.replace(
+    /(a cycle without \.meta\(\{ id \}\)).*?(?= \(also in | \(declared in |$)/,
+    '$1',
+  );
+}
+
+/**
+ * The lines each anchor prints alone, by its site: every declaration, and every def a line names,
+ * walked as the only field of one Endpoint.
+ */
+function anchoredAloneOf({ aloneBySite }: Declared): ReadonlyMap<string, readonly string[]> {
+  const alone = new Map<string, readonly string[]>();
+  const pending = [...aloneBySite.keys()];
+  for (let site = pending.pop(); site !== undefined; site = pending.pop()) {
+    if (alone.has(site)) {
+      continue;
+    }
+    const def = defsById.get(site.replace('defs.', ''));
+    const lines =
+      aloneBySite.get(site)?.() ??
+      refusedLinesOf(serviceWith([anEndpoint('solo', 'GET /solo', { f: def as z.ZodType })]));
+    alone.set(site, lines);
+    for (const named of lines.flatMap(sitesOf)) {
+      if (named.startsWith('defs.')) {
+        pending.push(named);
+      }
+    }
+  }
+  return alone;
+}
+
+/** The counts of what the lines tell at one site. */
+function toldAtSite(lines: readonly string[], site: string): Readonly<Record<string, number>> {
+  const counts = toldCountsOf(lines.map(withoutHint));
+  return Object.fromEntries(Object.entries(counts).filter(([key]) => key.startsWith(`${site} | `)));
+}
+
+/** What `Declared` tells differently from what each of its anchors tells alone. */
+function differencesOf(declared: Declared) {
+  const alone = anchoredAloneOf(declared);
+  const told = toldCountsOf(declared.lines.map(withoutHint));
+  const expected = Object.fromEntries(
+    [...alone].flatMap(([site, lines]) => Object.entries(toldAtSite(lines, site))),
+  );
+  const unprinted = declared.lines.filter((line) => {
+    const [first = ''] = sitesOf(line);
+    return !(alone.get(first) ?? [])
+      .map((other) => withoutHint(textOf(other)))
+      .includes(withoutHint(textOf(line)));
+  });
+  return { told, expected, unprinted };
+}
+
 const seeds = Array.from({ length: 200 }, (_, index) => index + 1);
+const graphDrawSeeds = Array.from({ length: 300 }, (_, index) => index + 1);
+const exportSeeds = Array.from({ length: 100 }, (_, index) => index + 1);
 
-describe('failure lines: shared refused schemas, drawn at random', () => {
-  test.for(seeds)('draw %i: the lines tell each site what it alone is told', (seed) => {
-    const declarations = declarationsOf(seed);
+const anchorDraws = [
+  ['pool', seeds, (seed: number) => declaredByService(declarationsOf(seed))],
+  ['graph', graphDrawSeeds, (seed: number) => declaredByService(graphDeclarationsOf(seed))],
+  ['exports', exportSeeds, (seed: number) => declaredByExports(exportsOf(seed))],
+] as const;
 
-    const lines = refusedLinesOf(rootOf(declarations));
+describe.for(anchorDraws)(
+  'failure lines: each anchor of a %s, drawn at random',
+  ([, drawn, draw]) => {
+    test.for(drawn)('draw %i: is told what it alone is told', (seed) => {
+      const { told, expected, unprinted } = differencesOf(draw(seed));
 
-    const alone = declarations.flatMap((declaration) => refusedLinesOf(rootOf([declaration])));
-    expect(toldCountsOf(lines)).toEqual(toldCountsOf(alone));
+      expect({ told, unprinted }).toEqual({ told: expected, unprinted: [] });
+    });
+  },
+);
+
+describe('failure lines: the draws of anchors', () => {
+  test('hold a line naming a def beside its place, and one schema exported under two names in a row', () => {
+    const lines = graphDrawSeeds.flatMap(
+      (seed) => declaredByService(graphDeclarationsOf(seed)).lines,
+    );
+    const twice = exportSeeds.map(exportsOf).filter((drawn) => {
+      const schemas = Object.values(drawn);
+      return schemas.some((schema, index) => schema === schemas[index + 1]);
+    });
+
+    expect({
+      defBesidePlace: lines.some((line) => /\(also in (.* and )?defs\./.test(line)),
+      twice: twice.length > 0,
+    }).toEqual({ defBesidePlace: true, twice: true });
   });
 
+  /** The most steps of a location below its site: a field and a wrapper for each schema of the draw. */
+  const nestingOfGraph = 2 * 8;
+
+  test.for(graphDrawSeeds)('draw %i: every location stays within one anchor’s nesting', (seed) => {
+    const root = rootOf(graphDeclarationsOf(seed));
+
+    const validated = validateRoot(root, aRootPackage(root, {}));
+
+    const failures = validated.kind === 'invalid' ? validated.failures : [];
+    const steps = failures.map((failure) => ('steps' in failure ? failure.steps.length : 0));
+    expect(Math.max(0, ...steps)).toBeLessThanOrEqual(nestingOfGraph);
+  });
+});
+
+describe('failure lines: cycles no id names, drawn at random', () => {
+  test.for(graphDrawSeeds)(
+    'draw %i: a cycle no id names is one line for each schema it is met again at, naming every anchor that meets it there',
+    (seed) => {
+      const graph = reentryGraph(seed);
+      const rootExports = Object.fromEntries(
+        graph.roots.map((root, position) => [`r${position}`, graph.schemas[root] as z.ZodType]),
+      );
+
+      const lines = exportedLinesOf(rootExports).filter((line) => line.includes(unnamedCycle));
+
+      const expected = [...cycleMeetingsOf(graph).metAt.values()].map((places) => {
+        const [first, ...others] = [...places].sort((left, right) =>
+          byPoints(`${left.site} ${left.location}`, `${right.site} ${right.location}`),
+        );
+        const sites = [...new Set(others.map(({ site }) => site))]
+          .filter((site) => site !== first?.site)
+          .sort(byPoints);
+        const alsoIn = sites.length === 0 ? '' : ` (also in ${joinedOf(sites as Token[], 'and')})`;
+        return `${first?.site} ${first?.location} ${unnamedCycle}${alsoIn}`;
+      });
+      expect([...lines].sort()).toEqual(expected.sort());
+    },
+  );
+});
+
+/** A draw of invariant 1 with what the order of declarations could decide: files and origins. */
+function orderedDrawOf(seed: number) {
+  const next = seededNext(seed * 977);
+  const inner = aDef(`only${seed}`, { at: z.date() });
+  const wrapper = z.object({ i: inner });
+  const ring = aNodelessRing(next, seed);
+  const drawn = next() < 0.5 ? declarationsOf(seed) : graphDeclarationsOf(seed);
+  const declarations = [
+    ...drawn,
+    answering('w0', 'GET /w0', z.object({ w: wrapper })),
+    answering('w1', 'GET /w1', inner),
+    answering('r0', 'GET /r0', z.object({ r: pickOf(next, ring) })),
+    answering('r1', 'GET /r1', z.object({ r: pickOf(next, ring) })),
+  ];
+  const packages = [anInstalledPackage(defineDefinitions({}), { wrapper })];
+  return { declarations, packages };
+}
+
+/** A nodeless cycle of 2 to 4 defs, each a lazy of the next. */
+function aNodelessRing(next: Next, seed: number): readonly z.ZodType[] {
+  const size = 2 + Math.floor(next() * 3);
+  const ring: z.ZodType[] = [];
+  for (let index = 0; index < size; index++) {
+    const to = (index + 1) % size;
+    const name = `ring${seed}x${Math.floor(next() * 1e6)}`;
+    ring.push(
+      named(
+        z.lazy(() => ring[to] as z.ZodType),
+        name,
+      ),
+    );
+  }
+  return ring;
+}
+
+/** Each line with the file of the declaration it is told from, named by that declaration's site. */
+function filedLinesOf(
+  declarations: readonly (Endpoint | Event)[],
+  given: Partial<RootPackage>,
+): readonly string[] {
+  const root = rootOf(declarations);
+  return refusalsOf(root, given).map(({ line, declaration }) => {
+    const filed = declarations.find((candidate) => candidate === declaration);
+    return `${filed === undefined ? '' : siteNameOf(filed)}: ${line}`;
+  });
+}
+
+describe('failure lines: the order of the declarations of a draw', () => {
+  test.for(seeds)('draw %i: changes no line, file and origin included', (seed) => {
+    const { declarations, packages } = orderedDrawOf(seed);
+
+    const lines = filedLinesOf(declarations, { packages });
+
+    const reordered = [1, 2].map((turn) =>
+      filedLinesOf(shuffled(declarations, seededNext(seed * 7 + turn)), { packages }),
+    );
+    expect(reordered.map((told) => [...told].sort())).toEqual([
+      [...lines].sort(),
+      [...lines].sort(),
+    ]);
+  });
+
+  test.for(seeds)(
+    'draw %i: one more declaration that holds a def the others reach changes no line at a def but its file',
+    (seed) => {
+      const { declarations, packages } = orderedDrawOf(seed);
+      const lines = refusalsOf(rootOf(declarations), { packages }).map(({ line }) => line);
+      const atDefs = (told: readonly string[]) =>
+        told.filter((line) => line.startsWith('defs.')).sort();
+      const [id] = atDefs(lines).map((line) => line.split(' ')[0]?.slice('defs.'.length) ?? '');
+      const def = defsById.get(id ?? '') as z.ZodType;
+      const more = anEndpoint('a0', 'GET /0', { f: def });
+
+      const told = refusalsOf(rootOf([...declarations, more]), { packages }).map(
+        ({ line }) => line,
+      );
+
+      expect(atDefs(told)).toEqual(atDefs(lines));
+    },
+  );
+
+  test.for(exportSeeds)('draw %i: of exports changes no line', (seed) => {
+    const rootExports = exportsOf(seed);
+
+    const lines = exportedLinesOf(rootExports);
+
+    const next = seededNext(seed * 7 + 1);
+    const reordered = exportedLinesOf(
+      Object.fromEntries(shuffled(Object.entries(rootExports), next)),
+    );
+    expect([...reordered].sort()).toEqual([...lines].sort());
+  });
+});
+
+describe('failure lines: shared refused schemas, drawn at random', () => {
   test.for(seeds)('draw %i: no line names a site twice, and no two lines say one thing', (seed) => {
     const lines = refusedLinesOf(rootOf(declarationsOf(seed)));
 
@@ -809,46 +1475,6 @@ describe('failure lines: shared refused schemas, drawn at random', () => {
       twice: [],
       texts: lines.length,
     });
-  });
-
-  test.for(seeds)('draw %i: the order of the declarations changes no line', (seed) => {
-    const declarations = declarationsOf(seed);
-
-    const lines = refusedLinesOf(rootOf(declarations));
-
-    const reordered = refusedLinesOf(rootOf(shuffled(declarations, seededNext(seed * 7 + 1))));
-    expect([...reordered].sort()).toEqual([...lines].sort());
-  });
-
-  test.for(seeds)('draw %i: each line sits where its first site alone tells it', (seed) => {
-    const declarations = declarationsOf(seed);
-
-    const lines = refusedLinesOf(rootOf(declarations));
-
-    const misplaced = lines.filter((line) => {
-      const [first] = sitesOf(line);
-      const declaration = declarations.find((candidate) =>
-        sitesOf(lineAt(candidate)).includes(first ?? ''),
-      );
-      const alone = declaration === undefined ? [] : refusedLinesOf(rootOf([declaration]));
-      return !alone.map(textOf).includes(textOf(line));
-    });
-    expect(misplaced).toEqual([]);
-  });
-
-  test.for(seeds)('draw %i: each cycle line is one its declaration alone prints', (seed) => {
-    const declarations = declarationsOf(seed);
-
-    const lines = linesOf(rootOf(declarations));
-
-    const alone = declarations.flatMap((declaration) => linesOf(rootOf([declaration])));
-    expect(cycleLinesOf(lines)).toEqual(cycleLinesOf(alone));
-  });
-
-  test.for(seeds)('draw %i: no line sits at a def', (seed) => {
-    const lines = refusedLinesOf(rootOf(declarationsOf(seed)));
-
-    expect(lines.filter((line) => line.startsWith('defs.'))).toEqual([]);
   });
 });
 
@@ -895,7 +1521,7 @@ describe('failure lines: defs reached inside one another and from the body', () 
     return serviceWith([anEndpoint('alpha', 'GET /a', fields)]);
   }
 
-  test('a date in the last of 2,400 defs is one line at the first place, in time that grows as the defs do', () => {
+  test('a date in the last of 2,400 defs is one line at its def, in time that grows as the defs do', () => {
     const count = 2400;
     const told = (size: number) => {
       const root = chainedRoot(size);
@@ -905,8 +1531,7 @@ describe('failure lines: defs reached inside one another and from the body', () 
     const order = orderOf(told, { small: count / 8, large: count }, orders.linear);
     const lines = told(count)();
 
-    const firstPlace = `success.body.f00000${'.next'.repeat(count - 1)}.at`;
-    expect(lines).toEqual([`endpoints.GET /a (alpha) ${firstPlace} ${date}`]);
+    expect(lines).toEqual([`defs.d${count - 1} at ${date}`]);
     expect(order).toBeLessThan(orders.linear);
   });
 
@@ -935,7 +1560,7 @@ describe('failure lines: defs reached inside one another and from the body', () 
     return serviceWith([anEndpoint('alpha', 'GET /a', { holder })]);
   }
 
-  test('a date in a def held by 32,000 fields of another def is one line at the first, in time that grows as the fields do', () => {
+  test('a date in a def held by 32,000 fields of another def is one line at its def, in time that grows as the fields do', () => {
     const count = 32000;
     const told = (size: number) => {
       const root = heldRoot(size);
@@ -945,7 +1570,7 @@ describe('failure lines: defs reached inside one another and from the body', () 
     const order = orderOf(told, { small: count / 8, large: count }, orders.linear);
     const lines = told(count)();
 
-    expect(lines).toEqual([`endpoints.GET /a (alpha) success.body.holder.f000000.at ${date}`]);
+    expect(lines).toEqual([`defs.held at ${date}`]);
     expect(order).toBeLessThan(orders.linear);
   });
 
@@ -981,8 +1606,8 @@ describe('failure lines: defs reached inside one another and from the body', () 
     const lines = told(count)();
 
     expect(lines).toHaveLength(count);
-    expect(lines[0]).toBe(`endpoints.GET /a (alpha) success.body.c000000.at ${date}`);
-    expect(lines.at(-1)).toBe(`endpoints.GET /a (alpha) success.body.c002999.at ${date}`);
+    expect(lines[0]).toBe(`defs.c0 at ${date}`);
+    expect(lines.at(-1)).toBe(`defs.c2999 at ${date}`);
     expect(order).toBeLessThan(orders.linear);
   });
 });
@@ -1039,8 +1664,8 @@ describe('failure lines: many dated defs that one def holds, reached from many f
     const lines = told(count)();
 
     expect(lines).toHaveLength(count);
-    expect(lines[0]).toBe(`endpoints.GET /a (alpha) success.body.a000000.at ${date}`);
-    expect(lines.at(-1)).toBe(`endpoints.GET /a (alpha) success.body.a002999.at ${date}`);
+    expect(lines[0]).toBe(`defs.d0 at ${date}`);
+    expect(lines.at(-1)).toBe(`defs.d2999 at ${date}`);
     expect(order).toBeLessThan(orders.linear);
   });
 
@@ -1076,8 +1701,8 @@ describe('failure lines: many dated defs that one def holds, reached from many f
       const lines = told(count)();
 
       expect(lines).toHaveLength(count);
-      expect(lines[0]).toBe(`endpoints.GET /a (alpha) success.body.a000000.at ${date}`);
-      expect(lines.at(-1)).toBe(`endpoints.GET /a (alpha) success.body.a002999.at ${date}`);
+      expect(lines[0]).toBe(`defs.d0 at ${date}`);
+      expect(lines.at(-1)).toBe(`defs.d2999 at ${date}`);
       expect(order).toBeLessThan(orders.linear);
     },
   );
@@ -1098,7 +1723,7 @@ describe('failure lines: many dated defs that one def holds, reached from many f
     return serviceWith(endpoints);
   }
 
-  test('a dated def that 4,000 Endpoints hold is one line naming every other Endpoint, in time that grows as the Endpoints do', () => {
+  test('a dated def that 4,000 Endpoints hold is one line at its def, in time that grows as the Endpoints do', () => {
     const count = 4000;
     const told = (size: number) => {
       const root = endpointsRoot(size);
@@ -1108,13 +1733,7 @@ describe('failure lines: many dated defs that one def holds, reached from many f
     const order = orderOf(told, { small: count / 8, large: count }, orders.linear);
     const lines = told(count)();
 
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(
-      new RegExp(
-        `^endpoints.GET /e0 \\(e000000\\) success.body.def.at ${date.replaceAll(/[().]/g, '\\$&')} \\(also in endpoints.GET /e1 \\(e000001\\), `,
-      ),
-    );
-    expect(lines[0]?.split('endpoints.')).toHaveLength(count + 1);
+    expect(lines).toEqual([`defs.d at ${date}`]);
     expect(order).toBeLessThan(orders.linear);
   });
 
@@ -1149,8 +1768,8 @@ describe('failure lines: many dated defs that one def holds, reached from many f
     const lines = told(count)();
 
     expect(lines).toHaveLength(count);
-    expect(lines[0]).toBe(`endpoints.GET /e0 (e000000) success.body.d000000.at ${date}`);
-    expect(lines.at(-1)).toBe(`endpoints.GET /e0 (e000000) success.body.d015999.at ${date}`);
+    expect(lines[0]).toBe(`defs.d0 at ${date}`);
+    expect(lines.at(-1)).toBe(`defs.d15999 at ${date}`);
     expect(order).toBeLessThan(orders.linear);
   });
 });
@@ -1159,7 +1778,7 @@ describe('failure lines: a def held by a def of a Definitions Package, exported'
   test.for([
     ['outer-x written first', ['outer-x', 'outer']],
     ['outer written first', ['outer', 'outer-x']],
-  ] as const)('a date in the held def is told at the holding def, with %s', ([, order]) => {
+  ] as const)('a date in the held def is told at the held def, with %s', ([, order]) => {
     const inner: z.ZodType = z
       .object({
         at: z.date(),
@@ -1181,7 +1800,7 @@ describe('failure lines: a def held by a def of a Definitions Package, exported'
 
     const lines = linesOf(defineDefinitions({}), { rootExports });
 
-    expect(lines).toEqual([`exports.outer i.at ${date} (also in exports.outer-x)`]);
+    expect(lines).toEqual([`defs.inner at ${date}`]);
   });
 });
 
@@ -1226,7 +1845,7 @@ describe('failure lines: Endpoints that share a site text', () => {
     expect(refusals.map(({ declaration }) => declared.indexOf(declaration))).toEqual([2]);
   });
 
-  test('a def one holds directly and the other through a def, at one text, is told from the declaration that holds it directly', () => {
+  test('a def one holds directly and the other through a def, at one text, is told from the one walked first', () => {
     const exported = z.date();
     const inner: z.ZodType = z
       .object({
@@ -1254,10 +1873,10 @@ describe('failure lines: Endpoints that share a site text', () => {
     const refusals = refusalsOf(serviceOfGroups([throughDef], [direct]), { packages: [installed] });
 
     expect(refusals.map(({ line }) => line)).toEqual([
-      `endpoints.GET /x (e) success.body.a.b.d ${date} ${stamp}`,
-      `endpoints.GET /x (e) success.body.a.m ${date}`,
+      `defs.x d ${date} ${stamp}`,
+      `defs.m m ${date}`,
     ]);
-    expect(refusals.map(({ declaration }) => declared.indexOf(declaration))).toEqual([1, 0]);
+    expect(refusals.map(({ declaration }) => declared.indexOf(declaration))).toEqual([0, 0]);
   });
 });
 
@@ -1346,7 +1965,7 @@ describe('failure lines: a chain of defs, each holding the one before twice', ()
   ] as const;
 
   test.for(twiceHolders)(
-    'a date below 16,000 defs, each holding the one before as next and through %s, is one line at the first place, in time that grows as the defs do',
+    'a date below 16,000 defs, each holding the one before as next and through %s, is one line at the def that holds it, in time that grows as the defs do',
     ([, name]) => {
       const holder = holders[name];
       const told = (size: number) => {
@@ -1358,8 +1977,7 @@ describe('failure lines: a chain of defs, each holding the one before twice', ()
       const order = orderOf(told, { small: count / 8, large: count }, orders.linear);
       const lines = told(count)();
 
-      const firstPlace = `success.body.top${`.f${holder.steps}`.repeat(count)}.leaf`;
-      expect(lines).toEqual([`endpoints.GET /a (alpha) ${firstPlace} ${date}`]);
+      expect(lines).toEqual([`defs.link0 f${holder.steps}.leaf ${date}`]);
       expect(order).toBeLessThan(orders.linear);
     },
   );
@@ -1397,7 +2015,7 @@ describe('failure lines: a shared schema held by many fields below a chain of de
     return serviceWith([anEndpoint('alpha', 'GET /a', { top: before })]);
   }
 
-  test('a date held by 4,000 fields of a def below 4,000 defs is one line at the first field, in time that grows as both do', () => {
+  test('a date held by 4,000 fields of a def below 4,000 defs is one line at the first field of the def, in time that grows as both do', () => {
     const wide = 4000;
     const told = (size: number) => {
       const root = widelyHeldRoot(size);
@@ -1407,8 +2025,7 @@ describe('failure lines: a shared schema held by many fields below a chain of de
     const order = orderOf(told, { small: wide / 8, large: wide }, orders.linear);
     const lines = told(wide)();
 
-    const firstField = `success.body.top${'.next'.repeat(wide)}.f000000`;
-    expect(lines).toEqual([`endpoints.GET /a (alpha) ${firstField} ${date}`]);
+    expect(lines).toEqual([`defs.bottom f000000 ${date}`]);
     expect(order).toBeLessThan(orders.linear);
   });
 });
@@ -1448,9 +2065,12 @@ type Holds = { readonly holdings: readonly Holding[]; readonly leaves: readonly 
 /** The body of an Endpoint, whose site is that of the Endpoint of index `site`, an earlier one when two share a site text. */
 type Body = Holds & { readonly site: number };
 
-/** A graph of defs, each on a cycle of its own, held by the bodies of Endpoints. */
+/** A schema of the graph: what it holds, whether it has an id, and the order its fields are written in. */
+type Def = Holds & { readonly hasId: boolean; readonly order: number };
+
+/** A graph of schemas, each on a cycle of its own, with an id or none, held by the bodies of Endpoints. */
 type Draw = {
-  readonly defs: readonly Holds[];
+  readonly defs: readonly Def[];
   readonly bodies: readonly Body[];
   readonly exported: boolean;
 };
@@ -1480,7 +2100,11 @@ function drawOf(seed: number): Draw {
     ...holdsOf(next, defCount, 1),
     site: index > 0 && next() < 0.4 ? Math.floor(next() * index) : index,
   }));
-  const defs = Array.from({ length: defCount }, () => holdsOf(next, defCount, 0));
+  const defs = Array.from({ length: defCount }, () => ({
+    ...holdsOf(next, defCount, 0),
+    hasId: next() < 0.6,
+    order: Math.floor(next() * 1e6),
+  }));
   return { defs, bodies, exported: next() < 0.5 };
 }
 
@@ -1536,6 +2160,16 @@ function shapeOf(holds: Holds, defs: readonly z.ZodType[], shared: z.ZodType) {
   return shape;
 }
 
+/** The shape with its fields written in an order drawn from `seed`, its getters kept. */
+function reordered(shape: Record<string, z.ZodType>, seed: number) {
+  const keys = shuffled(Object.keys(shape), seededNext(seed));
+  const written: Record<string, z.ZodType> = {};
+  for (const key of keys) {
+    Object.defineProperty(written, key, Object.getOwnPropertyDescriptor(shape, key) ?? {});
+  }
+  return written;
+}
+
 /** The Root of a draw, and the Definitions Package that exports the shared date when it does. */
 function rootOfDraw(draw: Draw) {
   const shared = z.date();
@@ -1546,7 +2180,8 @@ function rootOfDraw(draw: Draw) {
       enumerable: true,
       get: () => z.array(defs[index] as z.ZodType),
     });
-    defs.push(z.object(shape).meta({ id: `d${index}` }));
+    const object = z.object(reordered(shape, holds.order));
+    defs.push(holds.hasId ? object.meta({ id: `d${index}` }) : object);
   });
   const endpoints = draw.bodies.map((body) =>
     anEndpoint(`e${body.site}`, `GET /e${body.site}`, shapeOf(body, defs, shared)),
@@ -1580,59 +2215,84 @@ function byPoints(left: string, right: string): number {
   return leftPoints.length - rightPoints.length;
 }
 
+/** The text a def or a body holds `path` at, below the place `from`, a path of its own after a site. */
+function underOf(from: At, path: string): At {
+  const separator = from.text === from.site ? ' ' : '.';
+  return { text: `${from.text}${separator}${path}`, site: from.site };
+}
+
 /** The text a def held at a field is at, below the place `from` it is held at. */
 function belowOf(from: At, { name, holder }: Holding): At {
-  return { text: `${from.text}.${name[1]}${holders[holder].steps}`, site: from.site };
+  return underOf(from, `${name[1]}${holders[holder].steps}`);
+}
+
+/** A walk that starts afresh: a body, or a def with an id, at its own site. */
+type Anchor = { readonly at: At; readonly holds: Holds; readonly id: string };
+
+/** The bodies, and every def with an id a body reaches through any holding. */
+function anchorsOf(draw: Draw): readonly Anchor[] {
+  const bodies = draw.bodies.map((body, index) => ({
+    at: { text: `${siteOf(body)} success.body`, site: siteOf(body) },
+    holds: body,
+    id: `b${index}`,
+  }));
+  const reached = new Set(
+    draw.bodies.flatMap(({ holdings }) =>
+      holdings.flatMap(({ to }) => [...reachableFrom(draw.defs, to)]),
+    ),
+  );
+  const defs = [...reached]
+    .filter((index) => draw.defs[index]?.hasId === true)
+    .map((index) => {
+      const site = siteTextOf({ kind: 'def', name: `d${index}` });
+      return { at: { text: site, site }, holds: draw.defs[index] as Def, id: `d${index}` };
+    });
+  return [...bodies, ...defs];
 }
 
 /**
- * The first place of each def, in code point order, relaxing every hold as many rounds as there are
- * defs: the smallest of its places in a body and of the places it is held at, counted from the
- * first place of each def that holds it.
+ * The first place, in code point order, of each schema with no id an anchor holds, through such
+ * schemas alone, relaxing every hold as many rounds as there are schemas.
  */
-function firstPlacesOf(draw: Draw): readonly (At | undefined)[] {
-  const inBodies = draw.defs.map(() => [] as At[]);
-  for (const body of draw.bodies) {
-    const from = { text: `${siteOf(body)} success.body`, site: siteOf(body) };
-    for (const holding of body.holdings) {
-      inBodies[holding.to]?.push(belowOf(from, holding));
-    }
-  }
-  let first: readonly (At | undefined)[] = draw.defs.map(() => undefined);
+function firstPlacesIn(draw: Draw, anchor: Anchor): ReadonlyMap<number, At> {
+  let first = new Map<number, At>();
   for (let round = 0; round <= draw.defs.length; round++) {
-    const held = inBodies.map((places) => [...places]);
-    draw.defs.forEach((holds, owner) => {
-      const from = first[owner];
-      if (from === undefined) {
-        return;
+    const next = new Map<number, At>();
+    const offer = (from: At, holding: Holding) => {
+      const at = belowOf(from, holding);
+      const known = next.get(holding.to);
+      const isFirst = known === undefined || byPoints(at.text, known.text) < 0;
+      if (draw.defs[holding.to]?.hasId === false && isFirst) {
+        next.set(holding.to, at);
       }
-      for (const holding of holds.holdings) {
-        held[holding.to]?.push(belowOf(from, holding));
+    };
+    for (const holding of anchor.holds.holdings) {
+      offer(anchor.at, holding);
+    }
+    for (const [owner, from] of first) {
+      for (const holding of draw.defs[owner]?.holdings ?? []) {
+        offer(from, holding);
       }
-    });
-    first = held.map((places) => places.sort((left, right) => byPoints(left.text, right.text))[0]);
+    }
+    first = next;
   }
   return first;
 }
 
-/** The sites of the bodies that reach each def, through the defs they hold. */
-function sitesReachingOf(draw: Draw): readonly ReadonlySet<Token>[] {
-  const reaching = draw.defs.map(() => new Set<Token>());
-  for (const body of draw.bodies) {
-    for (const { to } of body.holdings) {
-      for (const index of reachableFrom(draw.defs, to)) {
-        reaching[index]?.add(siteOf(body));
-      }
-    }
-  }
-  return reaching;
-}
-
-/** Whether each def reaches a union that is an openEnum(), itself or through the defs it holds, so a union or an intersection that holds it is refused. */
+/**
+ * Whether each def with an id reaches a union that is an openEnum(), itself or through such defs,
+ * so a union or an intersection that holds it is refused; a schema with no id is unbuilt.
+ */
 function reachesOpenOf({ defs }: Draw): readonly boolean[] {
-  const built = defs.map((holds) => (isUnbuilt(holds) ? { holdings: [], leaves: [] } : holds));
-  return built.map((_, start) =>
-    [...reachableFrom(built, start)].some((index) => built[index]?.leaves.includes('op')),
+  const built = defs.map((holds) => ({
+    ...holds,
+    holdings: isUnbuilt(holds) ? [] : holds.holdings.filter(({ to }) => defs[to]?.hasId),
+    leaves: isUnbuilt(holds) ? [] : holds.leaves,
+  }));
+  return built.map(
+    ({ hasId }, start) =>
+      hasId &&
+      [...reachableFrom(built, start)].some((index) => built[index]?.leaves.includes('op')),
   );
 }
 
@@ -1661,12 +2321,12 @@ function tellingsOf(
   const told = holds.leaves.map((leaf) => ({
     schema: leaf === 'sh' ? 'shared' : `${id}.${leaf}`,
     refusal: leaf === 'op' ? unionIsRefused : date,
-    at: { text: `${from.text}.${leaf}`, site: from.site },
+    at: underOf(from, leaf),
     sites,
   }));
   for (const { name, holder, to } of holds.holdings) {
     const refusal = holders[holder].refusedAs;
-    const at = { text: `${from.text}.${name[1]}`, site: from.site };
+    const at = underOf(from, name[1]);
     if (refusal !== undefined && reachesOpen[to]) {
       told.push({ schema: `${id}.${name[0]}`, refusal, at, sites });
     }
@@ -1677,21 +2337,17 @@ function tellingsOf(
   return told;
 }
 
-/** Every refusal of a draw at each place it is held at, in a body or in a def reached from one, a def's from its first place. */
+/** Every refusal of a draw in each anchor: its own, and those of each schema with no id it holds, at that schema's first place there. */
 function allTellingsOf(draw: Draw): readonly Telling[] {
-  const first = firstPlacesOf(draw);
-  const reaching = sitesReachingOf(draw);
   const reachesOpen = reachesOpenOf(draw);
-  const inBodies = draw.bodies.flatMap((body, index) => {
-    const at = { text: `${siteOf(body)} success.body`, site: siteOf(body) };
-    return tellingsOf({ id: `b${index}`, at, sites: new Set([at.site]) }, body, reachesOpen);
+  return anchorsOf(draw).flatMap((anchor) => {
+    const sites = new Set([anchor.at.site]);
+    const own = tellingsOf({ id: anchor.id, at: anchor.at, sites }, anchor.holds, reachesOpen);
+    const held = [...firstPlacesIn(draw, anchor)].flatMap(([index, at]) =>
+      tellingsOf({ id: `d${index}`, at, sites }, draw.defs[index] as Def, reachesOpen),
+    );
+    return [...own, ...held];
   });
-  const inDefs = draw.defs.flatMap((holds, index) => {
-    const at = first[index];
-    const sites = reaching[index] ?? new Set<Token>();
-    return at === undefined ? [] : tellingsOf({ id: `d${index}`, at, sites }, holds, reachesOpen);
-  });
-  return [...inBodies, ...inDefs];
 }
 
 /** The tellings of one schema as one, at the smallest of their places, with the sites of them all. */
@@ -1719,10 +2375,10 @@ function lineOf(group: readonly Telling[], exported: boolean): string {
 }
 
 /**
- * The lines a draw prints, worked out from its own graph: each refusal inside a def at the first
- * place of the def followed by its own steps, a schema several places hold at the first of them,
- * with every other site. The lines are compared sorted, since their order is the order the walk
- * meets them in, which this does not model.
+ * The lines a draw prints, its cycles aside, worked out from its own graph: each refusal inside a
+ * def with an id at `defs.<id>` and its steps, a schema with no id at its first place in each
+ * anchor and then in the first of them, with every anchor that holds it. The lines are compared
+ * sorted, since their order is the order the walk meets them in, which this does not model.
  */
 function toldLinesOf(draw: Draw): readonly string[] {
   const byPlace = new Map<string, Telling[]>();
@@ -1731,6 +2387,34 @@ function toldLinesOf(draw: Draw): readonly string[] {
     byPlace.set(key, [...(byPlace.get(key) ?? []), telling]);
   }
   return [...byPlace.values()].map((group) => lineOf(group, draw.exported));
+}
+
+/** Whether a def with an id is reached from no body directly. */
+function isHeldByDefsAlone(draw: Draw, index: number): boolean {
+  const isDirect = draw.bodies.some(({ holdings }) => holdings.some(({ to }) => to === index));
+  return !isDirect && anchorsOf(draw).some(({ id }) => id === `d${index}`);
+}
+
+/** Whether a schema with no id is held by two defs with one. */
+function isHeldByTwoDefs({ defs }: Draw, index: number): boolean {
+  const owners = defs.filter(
+    ({ hasId, holdings }) => hasId && holdings.some(({ to }) => to === index),
+  );
+  return defs[index]?.hasId === false && owners.length >= 2;
+}
+
+/** Whether an anchor holds a schema with no id at two fields, the one later in code point order written first. */
+function holdsLaterFirst(draw: Draw, anchor: Anchor): boolean {
+  return anchor.holds.holdings.some((held, index) =>
+    anchor.holds.holdings
+      .slice(index + 1)
+      .some(
+        (other) =>
+          other.to === held.to &&
+          draw.defs[held.to]?.hasId === false &&
+          byPoints(belowOf(anchor.at, other).text, belowOf(anchor.at, held).text) < 0,
+      ),
+  );
 }
 
 const graphSeeds = Array.from({ length: 400 }, (_, index) => index + 1);
@@ -1747,19 +2431,21 @@ function withoutOrigin(line: string): string {
 
 describe('failure lines: a graph of defs, drawn at random', () => {
   test.for(graphSeeds)(
-    'draw %i: each refusal is told from the first place in code point order, with every other site',
+    'draw %i: each refusal is told from its def, or at the first place of its schema with no id, naming every anchor',
     (seed) => {
       const draw = drawOf(seed);
       const { root, given } = rootOfDraw(draw);
 
-      const lines = linesOf(root, given).filter((line) => line.includes(' not allowed: '));
+      const lines = linesOf(root, given).filter(
+        (line) => line.includes(' not allowed: ') && !line.includes(unnamedCycle),
+      );
 
       const read = (line: string) => (sharesSiteText(draw) ? withoutOrigin(line) : line);
       expect(lines.map(read).sort()).toEqual(toldLinesOf(draw).map(read).sort());
     },
   );
 
-  test('the draws hold every kind of step and of name, told in the lines, and shared site texts, origins and refused compositions, one over a def that fails on its own', () => {
+  test('the draws hold every kind of step, name and place the oracle tells apart', () => {
     const draws = graphSeeds.map(drawOf);
     const holdings = draws.flatMap(({ defs, bodies }) =>
       [...defs, ...bodies].flatMap(({ holdings: held }) => held),
@@ -1767,6 +2453,8 @@ describe('failure lines: a graph of defs, drawn at random', () => {
     const lines = draws.flatMap(toldLinesOf);
     const unmet = (parts: readonly string[]) =>
       parts.filter((part) => !lines.some((line) => line.includes(part)));
+    const somewhere = (holds: (draw: Draw, index: number) => boolean) =>
+      draws.some((draw) => draw.defs.some((_, index) => holds(draw, index)));
 
     const refusedOverFailingDef = draws.some((draw) => {
       const reachesOpen = reachesOpenOf(draw);
@@ -1788,6 +2476,11 @@ describe('failure lines: a graph of defs, drawn at random', () => {
       words: unmet([' (also in ', ' (declared in ', unionIsRefused, intersectionIsRefused]),
       sharedSiteTexts: draws.some(sharesSiteText),
       refusedOverFailingDef,
+      defHeldByDefsAlone: somewhere(isHeldByDefsAlone),
+      noIdHeldByTwoDefs: somewhere(isHeldByTwoDefs),
+      noIdHeldTwiceLaterFirst: draws.some((draw) =>
+        anchorsOf(draw).some((anchor) => holdsLaterFirst(draw, anchor)),
+      ),
     }).toEqual({
       holders: [],
       names: [],
@@ -1796,6 +2489,9 @@ describe('failure lines: a graph of defs, drawn at random', () => {
       words: [],
       sharedSiteTexts: true,
       refusedOverFailingDef: true,
+      defHeldByDefsAlone: true,
+      noIdHeldByTwoDefs: true,
+      noIdHeldTwiceLaterFirst: true,
     });
   });
 });

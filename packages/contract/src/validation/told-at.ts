@@ -1,10 +1,4 @@
-import {
-  isUnnamedCycle,
-  type Memo,
-  type NotAllowed,
-  type Site,
-  siteTextOf,
-} from '../walker/index.ts';
+import { type Memo, type NotAllowed, type Site, siteTextOf } from '../walker/index.ts';
 import { type HeldReach, type Standing, type ToldPlace, toldPlacesOf } from './told-order.ts';
 
 /** Every site of a set once, keyed by the text a line names it by. */
@@ -14,25 +8,23 @@ type Sites = ReadonlyMap<string, Site>;
 export type ToldAt = ToldPlace & { readonly sites: Sites };
 
 /**
- * Where each refusal is told, once the walk is over, since a later Endpoint can reach a def at a
- * smaller place. A refusal inside a remembered schema is told from that schema's first place,
- * with every site that reaches it.
+ * Where each refusal is told, once the walk is over, since a later Endpoint can reach a schema at
+ * a smaller place: its own place, or, inside a remembered schema with no id, below the first place
+ * its anchor reaches that schema, with every site the anchor reaches it at.
  */
 export function toldAtOf(
   refusals: readonly NotAllowed[],
   memoOf: ReadonlyMap<NotAllowed, Memo>,
 ): ReadonlyMap<NotAllowed, ToldAt> {
-  const memoToldFrom = (refusal: NotAllowed) =>
-    isUnnamedCycle(refusal) ? undefined : memoOf.get(refusal);
-  const inMemo = groupedByMemo(refusals, memoToldFrom);
-  const own = refusals.filter((refusal) => memoToldFrom(refusal) === undefined);
+  const inMemo = groupedByMemo(refusals, memoOf);
+  const own = refusals.filter((refusal) => !memoOf.has(refusal));
   const all = closureOf(inMemo.keys());
   const reaches = heldInsideOf(all);
   const sites = sitesOf(all, reaches);
   const roots = [...own.map(standingAtOwnPlace), ...topLevelReachesOf(all)];
   const told = new Map<NotAllowed, ToldAt>();
   for (const [refusal, place] of toldPlacesOf(roots, { reaches, refusals: inMemo })) {
-    const memo = memoToldFrom(refusal);
+    const memo = memoOf.get(refusal);
     const memoSites = memo === undefined ? undefined : sites.get(memo);
     const ownSite = new Map([[siteTextOf(refusal.site), refusal.site]]);
     told.set(refusal, { ...place, sites: memoSites ?? ownSite });
@@ -43,11 +35,11 @@ export function toldAtOf(
 /** The refusals raised inside each memo, in the order given. */
 function groupedByMemo(
   refusals: readonly NotAllowed[],
-  memoToldFrom: (refusal: NotAllowed) => Memo | undefined,
+  memoOf: ReadonlyMap<NotAllowed, Memo>,
 ): ReadonlyMap<Memo, readonly NotAllowed[]> {
   const inMemo = new Map<Memo, NotAllowed[]>();
   for (const refusal of refusals) {
-    const memo = memoToldFrom(refusal);
+    const memo = memoOf.get(refusal);
     if (memo !== undefined) {
       const held = inMemo.get(memo) ?? [];
       held.push(refusal);

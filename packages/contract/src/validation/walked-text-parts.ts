@@ -37,7 +37,7 @@ export function walkedTextPartsOf(contract: ServiceContract): WalkedTextParts {
   const nodes = nodesOf(slots, walked);
   const [first, ...others] = [
     ...notSchemas,
-    ...notAllowedFailuresOf(refusalsAt(walked.located), walked.memoOf),
+    ...notAllowedFailuresOf(refusalsAt(walked.located), walked.memoOf, walked.defStandings),
     ...textPartFailures(nodes),
     ...declarations.endpoints.flatMap((endpoint) => paramsFailures(endpoint, nodes)),
     ...declarations.endpoints.flatMap((endpoint) => conflictFailures(endpoint, nodes)),

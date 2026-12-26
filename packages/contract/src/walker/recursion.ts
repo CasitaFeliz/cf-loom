@@ -32,8 +32,8 @@ export type Recursion = {
   readonly defs: () => Readonly<Record<string, SchemaNode>>;
   /** Every def the walk wrote or was writing, by its id, a def that failed included. */
   readonly judgedDefs: () => JudgedDefs;
-  /** Each declaration walks afresh a cycle no id names, which has no identity to share, and what holds one. */
-  readonly forgetUnnamedCycles: () => void;
+  /** The next declaration is an anchor of its own, which walks afresh a cycle no id names. */
+  readonly nextDeclaration: () => void;
   /** A composition the walk built or was building, whose refusal is raised inside the remembered schema it is built in. */
   readonly built: (composition: Composition) => void;
   /** The remembered schema each refusal was raised inside, those of compositions included. */
@@ -46,7 +46,7 @@ export function startRecursion(): Recursion {
     ancestors: [],
     open: [],
     remembered: startRemembered(),
-    schemaById: new Map(),
+    entryById: new Map(),
     memos: startMemos(),
     count: 0,
   };
@@ -54,7 +54,10 @@ export function startRecursion(): Recursion {
     within: (entering, walk) => within(state, entering, walk),
     defs: () => defsOf(state),
     judgedDefs: () => judgedDefsOf(state),
-    forgetUnnamedCycles: () => forgetUnnamedCycles(state),
+    nextDeclaration: () => {
+      leaveAnchor(state);
+      enterAnchor(state);
+    },
     built: (composition) => state.memos.built(composition),
     memoOf: state.memos.memoOf,
   };
@@ -68,7 +71,9 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   const isTooDeep = writtenDepthOf(state.ancestors, entering.id) > writtenNestingLimit;
   const entered = enter(state, entering);
   const start = state.memos.start();
-  const node = isTooDeep ? notAllowed(entering.at, refused.writtenTooDeep) : yield* walk();
+  const node = isTooDeep
+    ? notAllowed(entering.inside, refused.writtenTooDeep)
+    : yield* asAnchor(state, entering, walk);
   state.ancestors.pop();
   reachBack(state, entered.low);
   entered.isOnCycle ||= entered.isReached || entered.low < entered.index;
@@ -78,10 +83,21 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   if (result.kind === 'not-allowed') {
     state.memos.raised(result.tree);
   }
-  if (isRemembered(state, entered.schema)) {
+  if (hasOwnId(entered.schema) || isRemembered(state, entered.schema)) {
     state.memos.close(entered, start);
   }
   return closeGroup(state, entered, result);
+}
+
+/** A schema with an id is an anchor, so what its walk remembers answers nothing outside it. */
+function* asAnchor(state: State, { schema }: Entering, walk: () => Walking): Walking {
+  if (!hasOwnId(schema)) {
+    return yield* walk();
+  }
+  enterAnchor(state);
+  const node = yield* walk();
+  leaveAnchor(state);
+  return node;
 }
 
 /** A schema entered on the path and in an open group, on a cycle if any earlier walk of it judged so. */
@@ -110,16 +126,15 @@ function enter(state: State, entering: Entering): Entered {
 
 /** The answer the walk remembers for a schema, which reaches back to its group while that is still open. */
 function rememberedOf(state: State, entering: Entering): Walked | undefined {
-  const entered = state.remembered.enteredOf(entering.schema);
-  const answer = entered?.answer;
-  if (entered === undefined || answer === undefined) {
+  const entered = state.remembered.answeredOf(entering.schema);
+  if (entered === undefined) {
     return undefined;
   }
   if (entered.isOpen) {
     reachBackTo(state, entered);
   }
   state.memos.reached(entering.schema, entering.at);
-  return answer;
+  return entered.answer;
 }
 
 /**
@@ -135,7 +150,6 @@ function metAgain(state: State, entering: Entering): Walked | undefined {
   reachBackTo(state, closing);
   const id = writtenIdOf(entering.schema);
   if (id !== undefined) {
-    state.memos.reached(entering.schema, entering.at);
     return walked({ type: 'ref', name: id });
   }
   if (isNamedFrom(state, closing.depth)) {
@@ -173,10 +187,14 @@ function unnamedCycleRefusalOf(cycle: readonly Entered[]): Refused {
   return refused.unnamedCycle;
 }
 
-function forgetUnnamedCycles(state: State): void {
-  for (const schema of state.remembered.forgetInDeclaration()) {
-    state.memos.forget(schema);
-  }
+function enterAnchor(state: State): void {
+  state.remembered.enterAnchor();
+  state.memos.enterAnchor();
+}
+
+function leaveAnchor(state: State): void {
+  state.remembered.leaveAnchor();
+  state.memos.leaveAnchor();
 }
 
 /** The schema being walked now reaches back to the one numbered `low`, or lower. */

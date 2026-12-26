@@ -214,14 +214,6 @@ export function notAllowed(at: Reached, construct: Refused, outline?: Outline): 
 }
 
 /**
- * Whether a refusal is of a cycle no id names, which has no identity to share: each declaration's
- * walk meets it afresh, so it is told where that walk refused it.
- */
-export function isUnnamedCycle({ construct }: NotAllowed): boolean {
-  return construct === refused.unnamedCycle.construct;
-}
-
-/**
  * Whether a refusal is of a schema nested too deep as written, the one refusal that hides what lies
  * inside it: the walk does not enter it, so a cycle through it may close unseen.
  */

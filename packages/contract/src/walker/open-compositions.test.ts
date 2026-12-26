@@ -106,7 +106,7 @@ describe('validateRoot: an intersection reaching an Open Enum', () => {
     expect(validated).toEqual({ kind: 'invalid', failures: [{ ...refusal, location: bodyAt }] });
   });
 
-  test('an intersection inside a recursive def is not allowed once, at the first place that reaches it', () => {
+  test('an intersection inside a recursive def is not allowed once, at the def', () => {
     const tree = z
       .object({
         both: z.intersection(z.object({ status: openEnum(['a']) }), z.record(z.string(), z.json())),
@@ -121,7 +121,7 @@ describe('validateRoot: an intersection reaching an Open Enum', () => {
 
     expect(validated).toEqual({
       kind: 'invalid',
-      failures: [{ ...refusal, location: `${bodyAt}.first.both` }],
+      failures: [{ ...refusal, location: 'defs.tree both' }],
     });
   });
 
@@ -222,8 +222,8 @@ describe('validateRoot: an intersection reaching an Open Enum', () => {
 
     expect(validated.kind === 'invalid' ? validated.failures : []).toEqual(
       expect.arrayContaining([
-        { ...refusal, location: `${bodyAt}.t.x` },
-        { ...unionRefusal, location: `${bodyAt}.t.x[0]` },
+        { ...refusal, location: 'defs.tree x' },
+        { ...unionRefusal, location: 'defs.tree x[0]' },
         expect.objectContaining({ location: `${bodyAt}.bad` }),
       ]),
     );
@@ -317,7 +317,7 @@ describe('validateRoot: a plain union reaching an Open Enum', () => {
     });
   });
 
-  test('a union inside a recursive def is not allowed once, at the first place that reaches it', () => {
+  test('a union inside a recursive def is not allowed once, at the def', () => {
     const tree = z
       .object({
         either: z.union([z.object({ status: openEnum(['a']) }), z.string()]),
@@ -332,7 +332,7 @@ describe('validateRoot: a plain union reaching an Open Enum', () => {
 
     expect(validated).toEqual({
       kind: 'invalid',
-      failures: [{ ...unionRefusal, location: `${bodyAt}.first.either` }],
+      failures: [{ ...unionRefusal, location: 'defs.tree either' }],
     });
   });
 
@@ -486,12 +486,16 @@ const holders = {
 
 const holdersOfEveryKind: readonly Holder[] = Object.values(holders).flat();
 
-/** Where a composition names what holds the Open Enum, and the steps from the composition's operand down to it. */
+/**
+ * Where a composition names what holds the Open Enum, the steps from the composition's operand down
+ * to it, and the line it is told at when a def holds it.
+ */
 type Way = {
   readonly label: string;
   readonly reaching: (held: core.$ZodType) => {
     readonly operand: core.$ZodType;
     readonly steps: string;
+    readonly heldAt?: string;
   };
 };
 
@@ -508,7 +512,7 @@ const ways: readonly Way[] = [
           },
         })
         .meta({ id: 'toString' });
-      return { operand: named, steps: '.held' };
+      return { operand: named, steps: '.held', heldAt: 'defs.toString held' };
     },
   },
   {
@@ -530,7 +534,7 @@ const ways: readonly Way[] = [
           },
         })
         .meta({ id: 'outer' });
-      return { operand: outer, steps: '.next.held' };
+      return { operand: outer, steps: '.next.held', heldAt: 'defs.inner held' };
     },
   },
   {
@@ -551,7 +555,7 @@ const ways: readonly Way[] = [
           },
         })
         .meta({ id: 'second' });
-      return { operand: first, steps: '.second.held' };
+      return { operand: first, steps: '.second.held', heldAt: 'defs.second held' };
     },
   },
   {
@@ -566,7 +570,7 @@ const ways: readonly Way[] = [
         })
         .meta({ id: 'target' });
       const alias: z.ZodType = z.lazy(() => target).meta({ id: 'alias' });
-      return { operand: alias, steps: '.held' };
+      return { operand: alias, steps: '.held', heldAt: 'defs.target held' };
     },
   },
 ];
@@ -602,13 +606,14 @@ describe('validateRoot: a composition reaching an Open Enum through every kind o
   test.each(cases)(
     '$around.label reaching an Open Enum through $holder.label, $way.label, is not allowed, at the composition',
     ({ around, way, holder }) => {
-      const { operand, steps } = way.reaching(holder.holding(openEnum(['a'])));
+      const { operand, steps, heldAt } = way.reaching(holder.holding(openEnum(['a'])));
+      const insideAt = heldAt ?? `${bodyAt}${around.operandAt}${steps}`;
 
       const validated = validatedWithBody(around.composed(operand));
 
       const insides = holder.inside.map(([kind, at]) => ({
         ...(kind === 'union' ? unionRefusal : refusal),
-        location: `${bodyAt}${around.operandAt}${steps}${at}`,
+        location: `${insideAt}${at}`,
       }));
       expect(validated).toEqual({
         kind: 'invalid',
@@ -740,7 +745,7 @@ describe('validateRoot: an open union or intersection beside a schema that fails
       kind: 'invalid',
       failures: [
         { ...unionRefusal, location: bodyAt },
-        { ...dateRefusal, location: `${bodyAt}<|0>.placedAt` },
+        { ...dateRefusal, location: 'defs.tree placedAt' },
       ],
     });
   });

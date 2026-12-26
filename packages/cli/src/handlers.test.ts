@@ -2938,7 +2938,7 @@ describe('cf-loom generate: what it refuses', () => {
       status: 1,
       stdout: '',
       stderr: lines([
-        'src/contract/messages.ts: events.OrderCreated@2 body.items not allowed: .meta({ id: "2-tree" }) (use a camelCase name)',
+        'src/contract/messages.ts: defs.2-tree not allowed: .meta({ id: "2-tree" }) (use a camelCase name)',
       ]),
     });
   });

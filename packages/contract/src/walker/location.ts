@@ -1,3 +1,4 @@
+import type * as core from 'zod/v4/core';
 import { endpointIdentityTextOf, type Token, tokenOf, wordOf } from '../lines/index.ts';
 import {
   authorPathOf,
@@ -33,8 +34,8 @@ type NamedSite = {
 
 /**
  * What a failure or a Change sits in, as the author declared it. The Check's `ChangeSite` is the
- * kinds a Change is found at, each with its Visibility; the Root and a recursive def are sites of
- * failures only.
+ * kinds a Change is found at, each with its Visibility; the Root and a schema with an id are sites
+ * of failures only.
  */
 export type Site =
   | { readonly kind: 'root' }
@@ -42,10 +43,10 @@ export type Site =
   | MessageSite
   | CodeSite
   | NamedSite
-  /** A recursive schema by its `.meta({ id })`, where a too-deep Snapshot value sits. */
+  /** A schema by its `.meta({ id })`, where what it holds is told and where a too-deep Snapshot value sits. */
   | { readonly kind: 'def'; readonly name: string };
 
-/** The sites a Change is found at: every kind of site but the Root and a recursive def. */
+/** The sites a Change is found at: every kind of site but the Root and a schema with an id. */
 export type ChangedSite = EndpointSite | MessageSite | CodeSite | NamedSite;
 
 /**
@@ -115,6 +116,8 @@ export type Place = {
   /** The declaration the place sits in; none when the Snapshot, not a declaration, is judged. */
   readonly declaration: unknown;
   readonly steps: StepChain;
+  /** The schema with the id the place sits under, when it is at `defs.<id>`; never printed. */
+  readonly anchor?: core.$ZodType | undefined;
 };
 
 /** What a place is called in a sentence: the field it is at, else the name of its site. */
@@ -144,5 +147,6 @@ export function inFields<Held extends Place>(place: Held, ...names: readonly str
 /** What the walk built or reported at `from`, as it stands when the walk enters the same schema at `to`. */
 export function movedFrom<Held extends Place>(held: Held, from: Place, to: Place): Held {
   const below = stepsBelow(held.steps, from.steps);
-  return { ...held, site: to.site, declaration: to.declaration, steps: chainDown(to.steps, below) };
+  const { site, declaration, anchor } = to;
+  return { ...held, site, declaration, anchor, steps: chainDown(to.steps, below) };
 }

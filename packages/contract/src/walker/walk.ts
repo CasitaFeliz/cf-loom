@@ -1,9 +1,10 @@
 import type * as core from 'zod/v4/core';
+import { type DefStanding, defStandingsOf, type IdReach } from './def-standings.ts';
 import { isSchema } from './def-types.ts';
 import { walkedBy } from './drive.ts';
 import { walkField } from './fields.ts';
 import type { Place } from './location.ts';
-import { annotatedBy, withExamplesParsed } from './metadata.ts';
+import { annotatedBy, withExamplesParsed, writtenIdOf } from './metadata.ts';
 import type { NotAllowed, Origin, SchemaNode } from './nodes.ts';
 import { notAllowed, refused } from './not-allowed.ts';
 import { compositionOf } from './open-compositions.ts';
@@ -41,6 +42,8 @@ export type WalkedSchemas = {
   readonly judgedDefs: JudgedDefs;
   /** The remembered schema each refusal was raised inside, so the fold tells it where that schema is reached. */
   readonly memoOf: ReadonlyMap<NotAllowed, Memo>;
+  /** The standing of each schema with an id, which the lines at its `defs.<id>` are filed and attributed by. */
+  readonly defStandings: ReadonlyMap<core.$ZodType, DefStanding>;
 };
 
 /** Every schema of a Snapshot walked, where the walk first met each schema, and the compositions it built. */
@@ -59,13 +62,15 @@ type WalkState = {
   readonly originOf: OriginOf;
   readonly met: Map<core.$ZodType, Place>;
   readonly compositions: Composition[];
+  readonly idReaches: IdReach[];
 };
 
 /**
  * Walks every schema of one Snapshot at once, since recursion ids are unique and `defs` shared
  * across it; every construct that is not allowed is reported where it was written, and a cycle's
- * failure comes back at each place the cycle is met. Each declaration walks a cycle no id names
- * afresh, since it has no identity to share.
+ * failure comes back at each place the cycle is met. What a schema with an id holds is placed at
+ * its `defs.<id>`, and it is walked once. Each anchor, a declaration or a schema with an id, walks
+ * a cycle no id names afresh, so what it reports does not depend on the other declarations.
  */
 export function walkSchemas(located: readonly LocatedSchema[], originOf: OriginOf): WalkedSchemas {
   const {
@@ -73,8 +78,9 @@ export function walkSchemas(located: readonly LocatedSchema[], originOf: OriginO
     defs,
     judgedDefs,
     memoOf,
+    defStandings,
   } = walkMeetingSchemas(located, originOf);
-  return { located: walkedLocations, defs, judgedDefs, memoOf };
+  return { located: walkedLocations, defs, judgedDefs, memoOf, defStandings };
 }
 
 /**
@@ -94,12 +100,13 @@ export function walkMeetingSchemas(
     field: (schema, at) => walkField(schema, at, state),
     reach: (schema, at) => reachedAt(schema, at, state),
   };
-  const state: WalkState = { walker, recursion, originOf, met: new Map(), compositions };
+  const met = new Map<core.$ZodType, Place>();
+  const state: WalkState = { walker, recursion, originOf, met, compositions, idReaches: [] };
   const enter = (visit: Visit) => walkSchema(visit.schema, visit.at, state);
   let declaration: unknown;
   const walkedLocations = located.map(({ at, schema }) => {
     if (at.declaration !== declaration) {
-      recursion.forgetUnnamedCycles();
+      recursion.nextDeclaration();
       declaration = at.declaration;
     }
     return { at, walked: walkedBy(walkSchema(schema, at, state), enter) };
@@ -108,7 +115,8 @@ export function walkMeetingSchemas(
     located: walkedLocations,
     defs: recursion.defs(),
     memoOf: recursion.memoOf,
-    met: state.met,
+    defStandings: defStandingsOf(state.idReaches),
+    met,
     compositions,
     judgedDefs: recursion.judgedDefs(),
   };
@@ -126,17 +134,43 @@ function* walkSchema(schema: unknown, under: Under, state: WalkState): Walking {
   }
   const own = state.originOf(schema);
   const at = withOrigin(schema, under, own);
+  const inside = placeInside({ schema, at, own }, state);
   if (!state.met.has(schema)) {
-    state.met.set(schema, at);
+    state.met.set(schema, inside);
   }
-  const metadata = ownMetadata(schema, at, own);
+  const metadata = ownMetadata(schema, inside, own);
   const id = metadata.kind === 'walked' ? metadata.value.id : undefined;
-  return yield* state.recursion.within({ schema, at, id }, function* () {
-    const annotatedNode = annotatedBy(yield* walkDefinition(schema, at, state.walker), metadata);
-    const node = withExamplesParsed(schema, annotatedNode, at);
-    recordComposition(node, at, state);
+  return yield* state.recursion.within({ schema, at, inside, id }, function* () {
+    const annotatedNode = annotatedBy(
+      yield* walkDefinition(schema, inside, state.walker),
+      metadata,
+    );
+    const node = withExamplesParsed(schema, annotatedNode, inside);
+    recordComposition(node, inside, state);
     return node;
   });
+}
+
+/** A schema where it is reached, with its own origin. */
+type OwnReach = {
+  readonly schema: core.$ZodType;
+  readonly at: Reached;
+  readonly own: Origin | undefined;
+};
+
+/**
+ * Where what a schema holds is placed: at its `defs.<id>` for a schema with an id, whose reach is
+ * recorded for its standing, else where it is reached. Its origin there is its own only.
+ */
+function placeInside({ schema, at, own }: OwnReach, state: WalkState): Reached {
+  const id = writtenIdOf(schema);
+  if (id === undefined) {
+    return at;
+  }
+  state.idReaches.push({ schema, id, at });
+  const { declaration } = at;
+  const site = { kind: 'def', name: id } as const;
+  return { site, declaration, steps: undefined, schema, origin: own, anchor: schema };
 }
 
 /** A node the walk built or was building that is an `allOf` or a `union`, which a rule judges once the defs are known. */

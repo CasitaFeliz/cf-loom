@@ -162,7 +162,7 @@ export function readSteps(line: string): readonly (string | number)[] | undefine
 
 /** A site a reader takes from a list of sites: the word that starts it, its identity and, for an Endpoint, its name. */
 export type ReadSite = {
-  readonly kind: 'endpoints' | 'events' | 'commands';
+  readonly kind: 'endpoints' | 'events' | 'commands' | 'defs';
   readonly identity: string;
   readonly name?: string;
 };
@@ -179,12 +179,12 @@ function readEndpointIdentity(line: string, from: number): Word | undefined {
   return text === undefined ? undefined : { text, end: from + text.length, isClosing: false };
 }
 
-/** One site at `from`: `endpoints.GET /orders/{} (getOrder)`, `events.OrderCreated@2` or `commands.Charge@1`. */
+/** One site at `from`: `endpoints.GET /orders/{} (getOrder)`, `events.OrderCreated@2`, `commands.Charge@1` or `defs.tree`. */
 function readSite(
   line: string,
   from: number,
 ): { readonly site: ReadSite; readonly end: number } | undefined {
-  const kind = /(endpoints|events|commands)\./y;
+  const kind = /(endpoints|events|commands|defs)\./y;
   kind.lastIndex = from;
   const word = kind.exec(line)?.[1] as ReadSite['kind'] | undefined;
   if (word === undefined) {
@@ -192,7 +192,7 @@ function readSite(
   }
   const start = from + word.length + 1;
   if (word !== 'endpoints') {
-    const identity = readWord(line, start, 'item');
+    const identity = readWord(line, start, word === 'defs' ? 'path' : 'item');
     return identity === undefined
       ? undefined
       : { site: { kind: word, identity: identity.text }, end: identity.end };
