@@ -1654,7 +1654,11 @@ describe('cf-loom package: the built package', () => {
       "export type { CategoryDefReader } from './defs.ts';",
     );
     const consumer = aProject({
-      'package.json': JSON.stringify({ name: '@org/web-admin', type: 'module' }),
+      'package.json': JSON.stringify({
+        name: '@org/web-admin',
+        type: 'module',
+        dependencies: { '@cf-loom/contract': '*', '@org/contract-orders-service': '*', zod: '*' },
+      }),
       'cf-loom.config.ts': config,
       'tsconfig.json': JSON.stringify({
         compilerOptions: {
