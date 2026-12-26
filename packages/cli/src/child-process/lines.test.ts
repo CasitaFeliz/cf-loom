@@ -19,14 +19,17 @@ describe('the line a text is printed as', () => {
   test.each([
     ['a URL', '', 'a.'],
     ['an escape sequence', '\u001b', ';#'],
-  ])('is made in time that grows with the length of the text, after the start of %s', (_, start, part) => {
-    const run = (size: number) => {
-      const text = `${start}${part.repeat(size / part.length)}`;
-      return () => lineOf(text);
-    };
+  ])(
+    'is made in time that grows with the length of the text, after the start of %s',
+    (_, start, part) => {
+      const run = (size: number) => {
+        const text = `${start}${part.repeat(size / part.length)}`;
+        return () => lineOf(text);
+      };
 
-    const order = orderOf(run, { small: 4 * kibibyte, large: 32 * kibibyte }, orders.linear);
+      const order = orderOf(run, { small: 4 * kibibyte, large: 32 * kibibyte }, orders.linear);
 
-    expect(order).toBeLessThan(orders.linear);
-  });
+      expect(order).toBeLessThan(orders.linear);
+    },
+  );
 });
