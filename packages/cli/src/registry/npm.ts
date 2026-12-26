@@ -228,7 +228,7 @@ function refusalOf(call: NpmCall, ended: Extract<ChildRan, { kind: 'errored' }>)
     return failed(`${call.label} failed: ${reason}`);
   }
   const { code, summary } = error;
-  if (code === undefined) {
+  if (!isText(code)) {
     return failed(`${call.label} failed: ${summary}`);
   }
   const message = lineOf(`${call.label} failed (${code}: ${summary})`);
@@ -241,12 +241,12 @@ function refusalOf(call: NpmCall, ended: Extract<ChildRan, { kind: 'errored' }>)
   };
 }
 
-function errorOf(printed: unknown): { code: string | undefined; summary: string } | undefined {
+function errorOf(printed: unknown): { code: unknown; summary: string } | undefined {
   const error = ownOf(printed, 'error');
   const code = ownOf(error, 'code');
   const summary = ownOf(error, 'summary');
   return isText(summary) && (isText(code) || summary.trim() !== '')
-    ? { code: isText(code) ? code : undefined, summary: firstLineOf(summary) }
+    ? { code, summary: firstLineOf(summary) }
     : undefined;
 }
 

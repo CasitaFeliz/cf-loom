@@ -1270,6 +1270,11 @@ describe.concurrent('baselineOf', () => {
     ],
     ['its exit status when it printed nothing', 'true', 'failed: exit status 7'],
     [
+      'its stderr when the error it printed has a blank summary and no code',
+      `echo '{"error":{"summary":" "}}'; echo stopped >&2`,
+      'failed: stopped',
+    ],
+    [
       'the code of an error whose summary is blank',
       `echo '{"error":{"code":"ECONNREFUSED","summary":""}}'`,
       'failed (ECONNREFUSED: )',
