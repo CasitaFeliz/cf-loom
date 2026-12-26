@@ -8486,7 +8486,7 @@ describe.concurrent('cf-loom publish', () => {
       [label, 'definitions', members, unscoped] as const,
     ]),
   )(
-    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run exactly when npm 12 refuses to publish it',
+    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run exactly when npm 12 refuses its access or its provenance pair',
     async ([, name, members, refusal], { lab }) => {
       const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
       const npmError = await npmErrorOf(lab, name, members);

@@ -4,7 +4,7 @@ import type { PackageName } from '../loading/index.ts';
 /** npm's own test of a scope's registry key, word for word: `@npmcli/config` copies such a key of a `publishConfig` into its options. */
 const scopeRegistryKey = /@.*:registry$/i;
 
-/** The values of `publishConfig.access` npm refuses for an unscoped package; `private` is npm 12's alias of `restricted`. */
+/** The values of `publishConfig.access` npm 12 refuses for an unscoped package; `private` is npm 12's alias of `restricted`. */
 const restrictedAccess: ReadonlySet<unknown> = new Set(['restricted', 'private']);
 
 /**
