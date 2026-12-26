@@ -1,6 +1,6 @@
 import { stripVTControlCharacters } from 'node:util';
 
-const urlCredentials = /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi;
+const urlCredentials = /(:\/\/)[^\s/?#]*@/g;
 
 /** The first line of a text, without the white space around it. */
 export function firstLineOf(text: string): string {
