@@ -464,7 +464,7 @@ An id is camelCase (`^[a-z][a-zA-Z0-9]*$`, see [The Root](#the-root)). It is rea
 - an id that is not camelCase, an id on a schema that lies on no cycle (not judged on a schema that holds one nested too deeply as written, whose cycle may close beyond it), and one id on two schemas;
 - an id on a field's `.optional()` or `.nonoptional()`, or on a schema that admits `null`, directly, through `z.lazy()` or as an intersection of nullable objects: put it on the schema inside, and `.nullable()` on each use.
 
-What is Not allowed inside a cycle is reported once: from its schema with an id, or, with none, at the first place that reaches it.
+What is Not allowed inside a cycle is reported once; [Failures](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/cli/README.md#failures) in the CLI README says at which place, which is not always the cycle's schema with an id.
 
 ## Open Enums
 
