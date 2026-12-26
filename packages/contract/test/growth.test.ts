@@ -195,7 +195,7 @@ function optimizedAtThirdLargeSpan(prepare: (size: number) => () => unknown) {
 /** The spans of nine measurements: one of the call for each, and the reference's before, between and after them. */
 const mostSpans = 19;
 
-/** Each place in a search where the speed of both sides can change once, before its span `before`, and each direction. */
+/** Each span of a search, after the first, before which the speed of both sides can change once, and each direction. */
 const speedChanges = [true, false].flatMap((startsUnoptimized) =>
   Array.from({ length: mostSpans - 1 }, (_, index) => ({ startsUnoptimized, before: index + 2 })),
 );
@@ -224,7 +224,7 @@ describe('smallestRatioOf', () => {
 
       const ratio = smallestRatioOf(call, reference, 8);
 
-      expect(ratio).toBeGreaterThanOrEqual(8);
+      expect(ratio).toBe(8);
     },
   );
 
