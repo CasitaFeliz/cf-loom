@@ -195,10 +195,14 @@ async function stagedFilesOf(
 /** A Definitions Package's files: its own as `npm pack` lists them, with its package.json and `snapshot.json` written over. */
 async function definitionsFilesOf(
   npm: NpmPlace,
-  { directory, manifest: source }: Pick<Project, 'directory' | 'manifest'>,
+  {
+    directory,
+    packageName,
+    manifest: source,
+  }: Pick<Project, 'directory' | 'packageName' | 'manifest'>,
   { published, text, peerRanges }: DefinitionsToStage,
 ): Promise<StagedFiles | Failed | Stopped> {
-  const manifest = definitionsManifestOf(source, published, { peerRanges });
+  const manifest = definitionsManifestOf(source, published, { packageName, peerRanges });
   if (manifest.kind === 'unpublishable') {
     return { kind: 'stopped', exit: { status: 3, stdout: [], stderr: manifest.lines } };
   }

@@ -1,5 +1,5 @@
 import type { PeerRanges, PublishedDefinitionsSnapshot } from '@cf-loom/contract/internal';
-import { isPackageName } from '../loading/index.ts';
+import { isPackageName, type PackageName } from '../loading/index.ts';
 import { cfLoomOf, manifestFileOf, type Packaging } from './manifest.ts';
 import type { PackageFile } from './modules.ts';
 import { packagePaths } from './paths.ts';
@@ -28,17 +28,21 @@ const aliasedPackage = /^npm:((?:@[^@]*\/)?[^@]*)(?:@(.*))?$/i;
 /** A dependency a package.json lists under a field. */
 type Listed = { readonly field: string; readonly name: string; readonly range: string };
 
+/** What a Definitions Package's package.json is published with: the package's name and the peer ranges it declares. */
+type ToDeclare = { readonly packageName: PackageName } & Pick<Packaging, 'peerRanges'>;
+
 /**
  * A Definitions Package's own package.json as published: its version, its peers with `zod` and
  * `@cf-loom/contract` set to the ranges the CLI declares, and `cfLoom`, `snapshot.json`
  * in its `files`, and neither `publishConfig.tag` nor `packageExtensions`, which only the project
- * itself reads; refused when npm would refuse to publish it as it is (`private`), or when it depends
- * on a range that is no registry range cf-loom keeps, a peer read after those two are set.
+ * itself reads; refused when npm would refuse to publish it as it is (`private`, restricted access
+ * for an unscoped package, `provenance` with a `provenance-file`), or when it depends on a range that
+ * is no registry range cf-loom keeps, a peer read after those two are set.
  */
 export function definitionsManifestOf(
   source: Readonly<Record<string, unknown>>,
   published: PublishedDefinitionsSnapshot,
-  { peerRanges }: Pick<Packaging, 'peerRanges'>,
+  { packageName, peerRanges }: ToDeclare,
 ): DefinitionsManifest {
   const manifest = {
     ...withoutPackageExtensionsOf(source),
@@ -48,7 +52,7 @@ export function definitionsManifestOf(
     peerDependencies: peerRanges,
     cfLoom: cfLoomOf(published),
   };
-  const lines = [...refusedFieldLinesOf(manifest), ...uninstallableLinesOf(manifest)];
+  const lines = [...refusedFieldLinesOf(manifest, packageName), ...uninstallableLinesOf(manifest)];
   return lines.length > 0
     ? { kind: 'unpublishable', lines }
     : { kind: 'manifest', file: manifestFileOf(manifest) };

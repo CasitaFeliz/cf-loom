@@ -1,4 +1,4 @@
-import { execFile, spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -6358,6 +6358,96 @@ const privateRows = [
   ['an empty array', '"private":[]', true],
 ] as const;
 
+const accessLineOf = (access: 'restricted' | 'private') =>
+  `package.json has publishConfig.access "${access}", which npm refuses for an unscoped package`;
+
+const provenanceLine =
+  "package.json's publishConfig sets provenance and provenance-file together, which npm refuses to publish";
+
+const provenancePairSummary = 'provenance and provenanceFile cannot be used together';
+
+/** The line a publish refuses a `publishConfig` with: npm's rule it stands for, if it has one. */
+type PublishConfigRefusal = 'restricted' | 'private' | 'provenance' | undefined;
+
+/** Values of `publishConfig`, each as written in package.json, with what refuses it unscoped and scoped. */
+const publishConfigRows = [
+  ['absent', '', undefined, undefined],
+  ['access restricted', '"publishConfig":{"access":"restricted"}', 'restricted', undefined],
+  ['access private', '"publishConfig":{"access":"private"}', 'private', undefined],
+  ['access public', '"publishConfig":{"access":"public"}', undefined, undefined],
+  ['access Restricted', '"publishConfig":{"access":"Restricted"}', undefined, undefined],
+  ['access a list', '"publishConfig":{"access":["restricted"]}', undefined, undefined],
+  [
+    'access under __proto__',
+    '"publishConfig":{"__proto__":{"access":"restricted"}}',
+    undefined,
+    undefined,
+  ],
+  ['the string access', '"publishConfig":"access"', undefined, undefined],
+  [
+    'provenance with a provenance-file',
+    '"publishConfig":{"provenance":true,"provenance-file":"x.sigstore"}',
+    'provenance',
+    'provenance',
+  ],
+  [
+    'the string provenance with a provenance-file',
+    '"publishConfig":{"provenance":"true","provenance-file":"x.sigstore"}',
+    undefined,
+    undefined,
+  ],
+  [
+    'provenance with an empty provenance-file',
+    '"publishConfig":{"provenance":true,"provenance-file":""}',
+    undefined,
+    undefined,
+  ],
+  [
+    'provenance with provenanceFile',
+    '"publishConfig":{"provenance":true,"provenanceFile":"x.sigstore"}',
+    undefined,
+    undefined,
+  ],
+] as const;
+
+function publishConfigLinesOf(refusal: PublishConfigRefusal): readonly string[] {
+  switch (refusal) {
+    case undefined:
+      return [];
+    case 'provenance':
+      return [provenanceLine];
+    case 'restricted':
+    case 'private':
+      return [accessLineOf(refusal)];
+  }
+}
+
+/** Which of the two refusals cf-loom stands for npm ended with, if either. */
+function npmRefusalOf(error: NpmError | undefined): 'access' | 'provenance' | undefined {
+  if (error?.code === 'EUNSCOPED') {
+    return 'access';
+  }
+  return error?.summary === provenancePairSummary ? 'provenance' : undefined;
+}
+
+/**
+ * What the npm on PATH refuses of what cf-loom refuses: all of it, but npm 11 sends `access`
+ * `private` to the registry and has no check of the provenance pair.
+ */
+function npmRefusalExpected(refusal: PublishConfigRefusal) {
+  const isNpm11 = execFileSync('npm', ['--version'], { encoding: 'utf8' }).startsWith('11.');
+  switch (refusal) {
+    case undefined:
+      return undefined;
+    case 'restricted':
+      return 'access';
+    case 'private':
+      return isNpm11 ? undefined : 'access';
+    case 'provenance':
+      return isNpm11 ? undefined : 'provenance';
+  }
+}
+
 describe.concurrent('cf-loom publish', () => {
   test('publish fails when contract.snapshot.json is out of date, before it reads the registry', async ({
     lab,
@@ -8269,6 +8359,41 @@ describe.concurrent('cf-loom publish', () => {
     const checked = `${neverPublished(registry, '@org/definitions')}\n`;
     expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${privateLine}\n` });
     expect(recording.calls().filter(({ args }) => args[0] === 'publish')).toEqual([]);
+    expect(putRequestsOf(registry)).toEqual([]);
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test.for(
+    publishConfigRows.flatMap(([label, members, unscoped, scoped]) => [
+      [label, '@org/definitions', members, scoped] as const,
+      [label, 'definitions', members, unscoped] as const,
+    ]),
+  )(
+    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run before staging exactly when npm refuses to publish it',
+    async ([, name, members, refusal], { lab }) => {
+      const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
+      const npmError = await npmErrorOf(lab, name, members);
+
+      expect(ran).toEqual(dryRunEndOf(registry, name, publishConfigLinesOf(refusal)));
+      expect(npmRefusalOf(npmError)).toBe(npmRefusalExpected(refusal));
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('an unscoped Definitions Package with publishConfig.access restricted fails publish before staging, and nothing is put', async ({
+    lab,
+  }) => {
+    const manifest = { name: 'definitions', publishConfig: { access: 'restricted' } };
+    const project = await aGeneratedProject(lab, aBuiltDefinitions(manifest));
+    const registry = await lab.aRegistry({});
+    const env = lab.anNpmEnvironment({ userConfig: defaultLoginTo(registry) });
+
+    const ran = await cfLoomWith(project, env, 'publish');
+
+    const checked = `${neverPublished(registry, 'definitions')}\n`;
+    const stderr = `${accessLineOf('restricted')}\n`;
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr });
     expect(putRequestsOf(registry)).toEqual([]);
     expect(leftBehindIn(project)).toEqual([]);
   });
