@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { collectedOnce } from './collected.ts';
-import { cpuRatioOf, orderOf, orders } from './growth.ts';
+import { cpuRatioOf, orderOf, orders, smallestRatioOf } from './growth.ts';
 
 const sizes = { small: 2_000, large: 16_000 };
 
@@ -137,8 +137,8 @@ function fixturesOfTries() {
   return { prepare, tries };
 }
 
-/** The work of a cold run in warm runs: more than the 6 a cold span was seen to cost, so a cold call beside it still reads under a ceiling of 3. */
-const coldPasses = 20;
+/** How many times a run costs before V8 optimizes it what it costs after, as a span of `readingEachName` was seen to. */
+const unoptimizedCost = 6;
 
 const heapReadEvery = 16_384;
 
@@ -171,27 +171,87 @@ function additionsOfTheStep() {
 }
 
 /**
- * `call` and `reference` as a cold first span makes them: `reference` does `coldPasses` times its
- * work until `call` has run once, which slows exactly its first span and the tries that size it,
- * without a clock, and costs CPU time, which a wait for a core does not. It relies on the reference
- * being timed first in each span: a helper that timed the call first would never fire the gate.
+ * `prepare`, whose runs at every size do `unoptimizedCost` times their work until the third span of
+ * the large size begins, as they do when V8 optimizes the code both sizes run in the middle of a
+ * search.
  */
-function withColdReference(call: () => unknown, reference: () => unknown) {
-  let called = false;
-  return {
-    call: () => {
-      called = true;
-      return call();
-    },
-    reference: () => {
+function optimizedAtThirdLargeSpan(prepare: (size: number) => () => unknown) {
+  let largeSpans = 0;
+  let lastSize = sizes.small;
+  return (size: number) => {
+    const call = prepare(size);
+    return () => {
+      largeSpans += size === sizes.large && lastSize !== size ? 1 : 0;
+      lastSize = size;
       let result: unknown;
-      for (let pass = 0; pass < (called ? 1 : coldPasses); pass++) {
-        result = reference();
+      for (let pass = 0; pass < (largeSpans < 3 ? unoptimizedCost : 1); pass++) {
+        result = call();
       }
       return result;
-    },
+    };
   };
 }
+
+/** The spans of nine measurements: one of the call for each, and the reference's before, between and after them. */
+const mostSpans = 19;
+
+/** Each span of a search, after the first, before which the speed of both sides can change once, and each direction. */
+const speedChanges = [true, false].flatMap((startsUnoptimized) =>
+  Array.from({ length: mostSpans - 1 }, (_, index) => ({ startsUnoptimized, before: index + 2 })),
+);
+
+/** A change before the first span, so every span of a search runs at one speed. */
+const unchangingSpeed = { startsUnoptimized: true, before: 1 };
+
+/**
+ * Timers of a call that costs 8 and a reference that costs 1, both `unoptimizedCost` times as much
+ * on one side of `change`, with the spans they timed.
+ */
+function timersChangingSpeed(change: (typeof speedChanges)[number]) {
+  const timed = { spans: 0 };
+  const timerOf = (cost: number) => () => {
+    timed.spans++;
+    return timed.spans < change.before === change.startsUnoptimized ? unoptimizedCost * cost : cost;
+  };
+  return { call: timerOf(8), reference: timerOf(1), timed };
+}
+
+describe('smallestRatioOf', () => {
+  test.each(speedChanges)(
+    'a ratio of 8 never reads low when the speed of both sides changes before span $before, unoptimized first: $startsUnoptimized',
+    (change) => {
+      const { call, reference } = timersChangingSpeed(change);
+
+      const ratio = smallestRatioOf(call, reference, 8);
+
+      expect(ratio).toBe(8);
+    },
+  );
+
+  test('a measurement that reads high is answered by the next', () => {
+    const { call, reference } = timersChangingSpeed({ startsUnoptimized: false, before: 2 });
+
+    const ratio = smallestRatioOf(call, reference, 9);
+
+    expect(ratio).toBe(8);
+  });
+
+  test('a search whose measurements are all at the bound takes nine, in 19 spans', () => {
+    const { call, reference, timed } = timersChangingSpeed(unchangingSpeed);
+
+    smallestRatioOf(call, reference, 8);
+
+    expect(timed.spans).toBe(mostSpans);
+  });
+
+  test('a search stops at the first measurement under the bound, after three spans', () => {
+    const { call, reference, timed } = timersChangingSpeed(unchangingSpeed);
+
+    smallestRatioOf(call, reference, 9);
+
+    expect(timed.spans).toBe(3);
+  });
+});
 
 describe('orderOf', () => {
   test('a read of each name once is under the linear order', () => {
@@ -248,6 +308,14 @@ describe('orderOf', () => {
     expect(order).toBeGreaterThanOrEqual(orders.polynomial);
   });
 
+  test('a read of each name once, optimized as the third span of the large size begins, reaches the flat order', () => {
+    const reading = optimizedAtThirdLargeSpan(readingEachName);
+
+    const order = orderOf(reading, sizes, orders.flat);
+
+    expect(order).toBeGreaterThanOrEqual(orders.flat);
+  });
+
   test("a try holds none of an earlier try's fixtures", () => {
     const { prepare, tries } = fixturesOfTries();
 
@@ -279,10 +347,10 @@ describe('cpuRatioOf', () => {
     expect(ratio).toBeGreaterThanOrEqual(2);
   });
 
-  test('a read of 16,000 names takes at least three times the CPU time of a read of 2,000 whose first span runs cold', () => {
-    const cold = withColdReference(readingEachName(16_000), readingEachName(2_000));
+  test('a read of 16,000 names, optimized with a read of 2,000 as its third span begins, takes at least three times the CPU time', () => {
+    const reading = optimizedAtThirdLargeSpan(readingEachName);
 
-    const ratio = cpuRatioOf(cold.call, cold.reference, 3);
+    const ratio = cpuRatioOf(reading(sizes.large), reading(sizes.small), 3);
 
     expect(ratio).toBeGreaterThanOrEqual(3);
   });
