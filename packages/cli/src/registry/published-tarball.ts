@@ -16,7 +16,7 @@ import type { ExpectedSnapshot } from './versions.ts';
 const maxTarballBytes = 64 * 1024 * 1024;
 const snapshotFile = 'snapshot.json';
 
-/** What `npm pack` is given, a version's spec in the registry or a staged folder, with the npm settings that call needs, and the spec the package is called by in a line. */
+/** `given` is what `npm pack` is given: a version's spec or a staged folder, and the call's npm settings. A line calls the package `spec`. */
 export type PackTarget = { readonly spec: string; readonly given: readonly string[] };
 
 /** A tarball `npm pack` wrote: its bytes. */
