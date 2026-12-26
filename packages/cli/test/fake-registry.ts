@@ -58,10 +58,6 @@ export function tarballPathOf(packageName: string, version: string): string {
   return `/tarballs/${packageName.replace('@', '').replace('/', '-')}-${version}.tgz`;
 }
 
-export function packedPathOf(packageName: string, version: string): string {
-  return tarballPathOf(packageName, `${version}-packed`);
-}
-
 function distOf(tarballPath: string, bytes: Buffer, url: string) {
   return {
     tarball: `${url}${tarballPath}`,
@@ -70,25 +66,21 @@ function distOf(tarballPath: string, bytes: Buffer, url: string) {
   };
 }
 
-/** What a client asked of a packument: where the registry is, and whether it took the abbreviated one. */
-type View = { readonly url: string; readonly isAbbreviated: boolean };
-
-function packumentOf(name: string, served: FakePackage, { url, isAbbreviated }: View) {
+function packumentOf(name: string, served: FakePackage, url: string) {
   if (served.unpublishedAt !== undefined) {
     return { name, time: { unpublished: { time: served.unpublishedAt, versions: [] } } };
   }
   const versions = Object.fromEntries(
     served.versions.map((version) => {
-      const packed = isAbbreviated ? version.packed : undefined;
-      const sent =
-        packed === undefined
-          ? distOf(tarballPathOf(name, version.version), version.tarball, url)
-          : distOf(packedPathOf(name, version.version), packed, url);
+      const sent = distOf(tarballPathOf(name, version.version), version.tarball, url);
       const dist = version.dist === null ? undefined : { ...sent, ...version.dist };
       return [version.version, { name, ...version.manifest, dist }];
     }),
   );
-  return { name, 'dist-tags': distTagsOf(served), versions };
+  const time = Object.fromEntries(
+    served.versions.map(({ version, publishedAt }) => [version, publishedAt]),
+  );
+  return { name, 'dist-tags': distTagsOf(served), versions, time };
 }
 
 /** What a package's `dist-tags` hold: those it was given, else `latest` on its last version. */
@@ -100,7 +92,8 @@ function distTagsOf(served: FakePackage): Readonly<Record<string, string>> {
 /** The package as it stands once a version is put to it, with the dist-tags the put asked for. */
 function withPublished(served: FakePackage | undefined, put: Published): FakePackage {
   const { version, manifest, tarball } = put;
-  const published = { version, manifest, tarball, packed: undefined, dist: {} };
+  const publishedAt = new Date().toISOString();
+  const published = { version, manifest, tarball, publishedAt, dist: {} };
   const distTags = { ...(served === undefined ? {} : distTagsOf(served)), ...put.distTags };
   return { versions: [...(served?.versions ?? []), published], distTags };
 }
@@ -110,12 +103,9 @@ function bytesAnswer(body: Buffer): Answer {
 }
 
 function tarballAnswerOf(path: string, packageName: string, served: FakePackage) {
-  for (const { version, tarball, packed } of served.versions) {
+  for (const { version, tarball } of served.versions) {
     if (path === tarballPathOf(packageName, version)) {
       return bytesAnswer(tarball);
-    }
-    if (packed !== undefined && path === packedPathOf(packageName, version)) {
-      return bytesAnswer(packed);
     }
   }
   return undefined;
@@ -124,7 +114,6 @@ function tarballAnswerOf(path: string, packageName: string, served: FakePackage)
 type Asked = {
   readonly method: string;
   readonly path: string;
-  readonly accept: string | undefined;
   readonly body: string;
 };
 
@@ -142,7 +131,7 @@ function putAnswerOf(body: string, { packages, published }: State): Answer {
   return jsonAnswer(201, { ok: true });
 }
 
-function answerOf({ method, path, accept, body }: Asked, state: State, url: string): Answer {
+function answerOf({ method, path, body }: Asked, state: State, url: string): Answer {
   const { options, packages } = state;
   const override = options.answers?.[path];
   if (override !== undefined) {
@@ -154,10 +143,9 @@ function answerOf({ method, path, accept, body }: Asked, state: State, url: stri
   if (path === '/-/whoami') {
     return options.whoami ?? jsonAnswer(200, { username: 'tester' });
   }
-  const isAbbreviated = accept?.startsWith('application/vnd.npm.install-v1+json') === true;
   for (const [name, served] of Object.entries(packages)) {
     if (path === `/${name.replace('/', '%2f')}`) {
-      return jsonAnswer(200, packumentOf(name, served, { url, isAbbreviated }));
+      return jsonAnswer(200, packumentOf(name, served, url));
     }
     const tarball = tarballAnswerOf(path, name, served);
     if (tarball !== undefined) {
@@ -182,10 +170,9 @@ export async function aRegistry(options: RegistryOptions = {}): Promise<Registry
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
     request.on('end', () => {
-      const { accept } = request.headers;
       const body = Buffer.concat(chunks).toString('utf8');
       const url = `http://${request.headers.host}`;
-      const answer = answerOf({ method, path, accept, body }, state, url);
+      const answer = answerOf({ method, path, body }, state, url);
       if (options.later?.afterRequestFor === path) {
         Object.assign(state.packages, options.later.packages);
       }

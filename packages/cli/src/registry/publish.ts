@@ -42,7 +42,7 @@ export async function packedForPublish(
   npm: NpmPlace,
   { folder, into, expected }: Packing,
 ): Promise<{ readonly kind: 'packed'; readonly digest: string } | Failed> {
-  const packed = await packedTarballOf(npm, { spec: expected.spec, target: folder }, into);
+  const packed = await packedTarballOf(npm, { spec: expected.spec, given: [folder] }, into);
   if (packed.kind === 'failed') {
     return packed;
   }

@@ -14,7 +14,6 @@ import { canonicalTextOf } from '@cf-loom/contract/internal';
 import { describe, expect } from 'vitest';
 import {
   jsonAnswer,
-  packedPathOf,
   type Registry,
   type RegistryOptions,
   tarballPathOf,
@@ -24,15 +23,7 @@ import { type Lab, test } from '../../test/npm-lab.ts';
 import { aPublishedSnapshot, orders, ordersPackage } from '../../test/published-snapshot.ts';
 import { aVersion, type ServedVersion } from '../../test/served-version.ts';
 import { aStubNpm, developersNpm } from '../../test/stub-npm.ts';
-import {
-  aPackageTarball,
-  aTarball,
-  block,
-  integrityOf,
-  type Overwrite,
-  octal,
-  tarOf,
-} from '../../test/tarball.ts';
+import { aTarball, block, integrityOf, type Overwrite, octal, tarOf } from '../../test/tarball.ts';
 import { baselineOf, type ReadBaseline } from './index.ts';
 
 const mebibyte = 1024 * 1024;
@@ -1012,14 +1003,36 @@ describe.concurrent('baselineOf', () => {
 
   test('a tarball that npm pack reads from other metadata than npm view fails', async ({ lab }) => {
     const forged = { ...aPublishedSnapshot(orders, '1.0.0'), generator: 'forged' };
-    const packed = aPackageTarball(canonicalTextOf(forged));
+    const viewed = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+    const packed = await lab.aRegistry(
+      ordersWith(aVersion('1.0.0', { snapshotJson: canonicalTextOf(forged) })),
+    );
+    const packing = join(lab.aFolder(), 'packing.npmrc');
+    writeFileSync(packing, loginTo(packed));
+    const redirecting = `if [ "$1" = pack ]; then export npm_config_userconfig='${packing}'; fi`;
+    const path = aStubNpm(lab, `${redirecting}\n${developersNpm}`);
+    const npm = lab.aPlace({ userConfig: loginTo(viewed), path });
 
-    const { read, registry } = await readOrders(lab, ordersWith(aVersion('1.0.0', { packed })));
+    const read = await baselineOf(npm, {
+      packageName: ordersPackage,
+      declared: orders,
+      against: undefined,
+    });
 
     expect(failureIn(read)).toBe(
       `${ordersPackage}@1.0.0's tarball does not match the sha512 integrity npm view lists`,
     );
-    expect(tarballsRequested(registry)).toEqual([packedPathOf(ordersPackage, '1.0.0')]);
+    expect(tarballsRequested(packed)).toEqual([tarballPathOf(ordersPackage, '1.0.0')]);
+  });
+
+  test('a version published by a registry whose clock is two days ahead is read', async ({
+    lab,
+  }) => {
+    const publishedAheadBy = 2 * 24 * 60 * 60 * 1000;
+
+    const { read } = await readOrders(lab, ordersWith(aVersion('1.0.0', { publishedAheadBy })));
+
+    expect(baselineIn(read).snapshot.version).toBe('1.0.0');
   });
 
   test.for([404, 500])('a tarball the registry answers with %s fails', async (status, { lab }) => {
