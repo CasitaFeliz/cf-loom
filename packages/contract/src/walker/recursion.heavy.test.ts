@@ -259,7 +259,7 @@ describe('walkSchemas: recursion', () => {
       const written = walkBody(z.object({ root: schema }));
 
       expect(written).toEqual({
-        located: [refused([{ at: 'root', ...nullableDefOf('tree') }])],
+        located: [refused([{ at: '', ...nullableDefOf('tree') }])],
         defs: {},
       });
     });
@@ -288,7 +288,7 @@ describe('walkSchemas: recursion', () => {
         const written = walkBody(z.object({ root: schema }));
 
         expect(written).toEqual({
-          located: [refused([{ at: 'root', ...nullableDefOf(id) }])],
+          located: [refused([{ at: '', ...nullableDefOf(id) }])],
           defs: {},
         });
       },
@@ -334,7 +334,7 @@ describe('walkSchemas: recursion', () => {
       const written = walkBody(outer);
 
       expect(written).toEqual({
-        located: [refused([{ at: 'nullableDef', ...nullableDefOf('refused') }])],
+        located: [refused([{ at: '', ...nullableDefOf('refused') }])],
         defs: {},
       });
     });
@@ -413,7 +413,7 @@ describe('walkSchemas: recursion', () => {
           located: [refused([failure]), refused([failure])],
           defs: {},
         });
-        expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.body']]);
+        expect(refusalSitesOf(walked)).toEqual([['defs.first'], ['defs.first']]);
       });
     });
 
@@ -444,7 +444,7 @@ describe('walkSchemas: recursion', () => {
         located: [refused([{ at: '', ...nodelessCycle }]), refused([{ at: '', ...nodelessCycle }])],
         defs: {},
       });
-      expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.body']]);
+      expect(refusalSitesOf(walked)).toEqual([['defs.node'], ['defs.node']]);
     });
 
     test('a z.lazy() of itself as a discriminated union variant fails and does not throw', () => {
@@ -487,10 +487,10 @@ describe('walkSchemas: recursion', () => {
 
       const duplicate = { at: '', construct: 'two schemas with .meta({ id: "shared" })' };
       expect(refusalsOf(walked)).toEqual({
-        located: [refused([{ at: '', ...nodelessCycle }]), refused([duplicate])],
+        located: [refused([{ at: '', ...nodelessCycle }]), refused([duplicate, duplicate])],
         defs: {},
       });
-      expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.success']]);
+      expect(refusalSitesOf(walked)).toEqual([['defs.shared'], ['defs.shared', 'defs.shared']]);
     });
 
     test('a def dropped with one failure keeps it when a later failure drops the group around it, and its cycle is still told', () => {
@@ -521,13 +521,13 @@ describe('walkSchemas: recursion', () => {
         () => undefined,
       );
 
-      const cycle = { at: 'next', ...nodelessCycle };
+      const cycle = { at: '', ...nodelessCycle };
       const date = { at: 'placedAt', ...dateRefused };
       expect(refusalsOf(walked)).toEqual({
         located: [refused([cycle, date]), refused([date])],
         defs: {},
       });
-      expect(refusalSitesOf(walked)).toEqual([['exports.body', 'exports.body'], ['exports.body']]);
+      expect(refusalSitesOf(walked)).toEqual([['defs.open', 'defs.root'], ['defs.root']]);
     });
 
     describe('a group of recursive schemas judged once it is walked', () => {
@@ -545,19 +545,19 @@ describe('walkSchemas: recursion', () => {
           const walked = walkBody(z.object({ value: schema }));
 
           expect(walked).toEqual({
-            located: [refused([{ at: 'value', ...nodelessCycle }])],
+            located: [refused([{ at: '', ...nodelessCycle }])],
             defs: {},
           });
         },
       );
 
-      test('a cycle told at the def the walk entered first, not where its cycle closed', () => {
+      test('a cycle told at the def whose id is first, not where its cycle closed', () => {
         const wrapper = z.object({ first: tree, second: branch });
 
         const walked = walkBody(wrapper);
 
         expect(walked).toEqual({
-          located: [refused([{ at: 'first', ...nodelessCycle }])],
+          located: [refused([{ at: '', ...nodelessCycle }])],
           defs: {},
         });
       });
@@ -577,7 +577,7 @@ describe('walkSchemas: recursion', () => {
           located: [
             refused([
               { at: '', ...nodelessCycle },
-              { at: '<|1>', ...nodelessCycle },
+              { at: '', ...nodelessCycle },
             ]),
           ],
           defs: {},
@@ -607,15 +607,15 @@ describe('walkSchemas: recursion', () => {
         expect(walked).toEqual({
           located: [
             refused([
-              { at: 'left', ...nodelessCycle },
-              { at: 'right', ...nodelessCycle },
+              { at: '', ...nodelessCycle },
+              { at: '', ...nodelessCycle },
             ]),
           ],
           defs: {},
         });
       });
 
-      test('the cycle through a def of a group that fails on its own is told at its first def, beside the cycle below', () => {
+      test('the cycle through a def of a group that fails on its own is told at its def, beside the cycle below', () => {
         const below: z.ZodType = z.union([z.lazy(() => below), z.string()]).meta({ id: 'below' });
         const top: z.ZodType = z.union([z.array(below), z.lazy(() => left)]).meta({ id: 'top' });
         const left: z.ZodType = z
@@ -631,7 +631,7 @@ describe('walkSchemas: recursion', () => {
           located: [
             refused([
               { at: '', ...nodelessCycle },
-              { at: '<|0>[]', ...nodelessCycle },
+              { at: '', ...nodelessCycle },
             ]),
           ],
           defs: {},
@@ -667,8 +667,8 @@ describe('walkSchemas: recursion', () => {
         expect(walked).toEqual({
           located: [
             refused([
-              { at: '<|1>', ...nodelessCycle },
-              { at: '<|0>[1].below', ...nodelessCycle },
+              { at: '', ...nodelessCycle },
+              { at: '', ...nodelessCycle },
             ]),
           ],
           defs: {},
@@ -686,12 +686,12 @@ describe('walkSchemas: recursion', () => {
         const walked = walkBody(entry);
 
         expect(walked).toEqual({
-          located: [refused([{ at: 'next', ...nodelessCycle }])],
+          located: [refused([{ at: '', ...nodelessCycle }])],
           defs: {},
         });
       });
 
-      test('a group whose root is an object with no id lists every Endpoint that reaches its cycle', () => {
+      test('a group whose root is an object with no id sits at its def and lists no Endpoint', () => {
         const entry: z.ZodType = z.object({
           get next() {
             return loop;
@@ -706,9 +706,9 @@ describe('walkSchemas: recursion', () => {
           failures: [
             {
               kind: 'not-allowed',
-              location: 'endpoints.GET /first (getFirst) success.body.next',
+              location: 'defs.loop',
               ...nodelessCycle,
-              alsoIn: ['endpoints.GET /second (getSecond)'],
+              alsoIn: [],
               origin: undefined,
             },
           ],
@@ -758,14 +758,14 @@ describe('walkSchemas: recursion', () => {
           located: [
             refused([
               { at: '', ...nodelessCycle },
-              { at: '<|0>', ...nullableDefOf('admitsNull') },
+              { at: '', ...nullableDefOf('admitsNull') },
             ]),
           ],
           defs: {},
         });
       });
 
-      test('the line of a cycle lists a second Endpoint that reaches only a later member of its group', () => {
+      test('the line of a cycle two Endpoints reach, one only at a later member of its group, sits at its def', () => {
         const validated = summarized(validatedAnswering([z.object({ value: tree }), branch]));
 
         expect(validated).toEqual({
@@ -773,9 +773,9 @@ describe('walkSchemas: recursion', () => {
           failures: [
             {
               kind: 'not-allowed',
-              location: 'endpoints.GET /first (getFirst) success.body.value',
+              location: 'defs.branch',
               ...nodelessCycle,
-              alsoIn: ['endpoints.GET /second (getSecond)'],
+              alsoIn: [],
               origin: undefined,
             },
           ],
@@ -909,7 +909,7 @@ describe('walkSchemas: recursion', () => {
         const walked = walkBody(innerId);
 
         expect(walked).toEqual({
-          located: [refused([{ at: '<|0>', ...nodelessCycle }])],
+          located: [refused([{ at: '', ...nodelessCycle }])],
           defs: {},
         });
       });
@@ -943,7 +943,7 @@ describe('walkSchemas: recursion', () => {
             located: [refused([failure]), refused([failure])],
             defs: {},
           });
-          expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.body']]);
+          expect(refusalSitesOf(walked)).toEqual([['defs.listed'], ['defs.listed']]);
         });
       });
     });
@@ -1040,7 +1040,7 @@ describe('walkSchemas: recursion', () => {
       located: [refused([failure]), refused([failure])],
       defs: {},
     });
-    expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.body']]);
+    expect(refusalSitesOf(walked)).toEqual([['defs.outer'], ['defs.outer']]);
   });
 
   test('defs dropped with their group are not walked again by a later use', () => {
@@ -1078,7 +1078,7 @@ describe('walkSchemas: recursion', () => {
       located: [refused([failure]), refused([failure])],
       defs: {},
     });
-    expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.body']]);
+    expect(refusalSitesOf(walked)).toEqual([['defs.step0'], ['defs.step0']]);
     expect(asked).toBe(13);
   });
 
@@ -1174,7 +1174,10 @@ describe('walkSchemas: recursion', () => {
     expect(refusalsOf(walked)).toEqual({
       located: [
         walkedTo({ type: 'ref', name: 'node' }),
-        refused([{ at: '', construct: 'two schemas with .meta({ id: "node" })' }]),
+        refused([
+          { at: '', construct: 'two schemas with .meta({ id: "node" })' },
+          { at: '', construct: 'two schemas with .meta({ id: "node" })' },
+        ]),
       ],
       defs: {
         node: {
@@ -1188,7 +1191,7 @@ describe('walkSchemas: recursion', () => {
         },
       },
     });
-    expect(refusalSitesOf(walked)).toEqual([[], ['exports.success']]);
+    expect(refusalSitesOf(walked)).toEqual([[], ['defs.node', 'defs.node']]);
   });
 
   describe('a refusal never stops the walk', () => {
@@ -1262,7 +1265,7 @@ describe('walkSchemas: recursion', () => {
         .meta({ id: 'child' });
 
       const failure = {
-        at: 'child.parent',
+        at: 'parent',
         construct: '.catch()',
       };
       expect(walkBody(parent)).toEqual({ located: [refused([failure])], defs: {} });
@@ -1413,7 +1416,7 @@ describe('walkSchemas: recursion', () => {
       });
 
       expect(walkBody(order)).toEqual({
-        located: [refused([acyclicAt('paid', 'money'), acyclicAt('due', 'money')])],
+        located: [refused([acyclicAt('', 'money'), acyclicAt('', 'money')])],
         defs: {},
       });
     });
@@ -1422,12 +1425,12 @@ describe('walkSchemas: recursion', () => {
       const order = z.object({ paid: money, due: money });
 
       expect(walkBody(order)).toEqual({
-        located: [refused([acyclicAt('paid', 'money')])],
+        located: [refused([acyclicAt('', 'money')])],
         defs: {},
       });
     });
 
-    test('an id off a cycle whose failure holds a cycle no id names is walked afresh in each declaration', () => {
+    test('an id off a cycle whose failure holds a cycle no id names is walked once, and told at its def', () => {
       const holder = z.object({ unnamed: anUnnamedCycle() }).meta({ id: 'holder' });
 
       const walked = walkSchemas(
@@ -1441,8 +1444,8 @@ describe('walkSchemas: recursion', () => {
       const failures = [acyclicAt('', 'holder'), { at: 'unnamed.self[]', ...unnamedCycle }];
       expect(refusalsOf(walked).located).toEqual([refused(failures), refused(failures)]);
       expect(refusalSitesOf(walked)).toEqual([
-        ['exports.body', 'exports.body'],
-        ['exports.success', 'exports.success'],
+        ['defs.holder', 'defs.holder'],
+        ['defs.holder', 'defs.holder'],
       ]);
     });
 
@@ -1474,7 +1477,7 @@ describe('walkSchemas: recursion', () => {
         walkedTo({ type: 'ref', name: 'node' }),
         refused([acyclicAt('', 'node')]),
       ]);
-      expect(refusalSitesOf(walked)).toEqual([[], ['exports.success']]);
+      expect(refusalSitesOf(walked)).toEqual([[], ['defs.node']]);
       expect(Object.keys(walked.defs)).toEqual(['node']);
     });
 
@@ -1490,7 +1493,7 @@ describe('walkSchemas: recursion', () => {
 
       const walked = walkBody(tree);
 
-      const failure = acyclicAt('label', 'label');
+      const failure = acyclicAt('', 'label');
       expect(walked.located).toEqual([refused([failure])]);
     });
 
@@ -1621,6 +1624,8 @@ describe('walkSchemas: recursion', () => {
 
       expect(refusalLocationsOf(walked)).toEqual([
         { location: 'exports.a e0.e0', construct: unnamedCycle.construct },
+        { location: 'defs.n2 e0.e0.e0', construct: unnamedCycle.construct },
+        { location: 'defs.n2 e0.e0.e2', construct: unnamedCycle.construct },
         { location: 'exports.a e0.e2', construct: unnamedCycle.construct },
       ]);
     });
@@ -1988,8 +1993,8 @@ describe('walkSchemas: recursion', () => {
     expect(walked.located[0]).toStrictEqual(
       refused([
         { at: '', ...offCycle('ay') },
-        { at: 'b', ...offCycle('bee') },
-        { at: 'b.x', construct: 'z.bigint()' },
+        { at: '', ...offCycle('bee') },
+        { at: 'x', construct: 'z.bigint()' },
       ]),
     );
   });
@@ -2387,7 +2392,7 @@ describe('walkSchemas: recursion', () => {
 
       const walked = walkBody(bb);
 
-      expect(walked.located).toEqual([refused([{ at: 'd.at', ...dateRefused }])]);
+      expect(walked.located).toEqual([refused([{ at: 'at', ...dateRefused }])]);
     });
 
     test('gets the same verdict whichever schema of the cycle the walk enters first', () => {
@@ -2439,7 +2444,7 @@ describe('walkSchemas: recursion', () => {
 
       const walked = walkBody(rr);
 
-      expect(walked.located).toEqual([refused([{ at: 'a.bad', ...dateRefused }])]);
+      expect(walked.located).toEqual([refused([{ at: 'bad', ...dateRefused }])]);
     });
 
     test('is never told it lies on no cycle when that schema is on a cycle no id names', () => {
@@ -2471,7 +2476,12 @@ describe('walkSchemas: recursion', () => {
 
       const walked = walkBody(xx);
 
-      expect(walked.located).toEqual([refused([{ at: 'u[].self[]', ...unnamedCycle }])]);
+      expect(walked.located).toEqual([
+        refused([
+          { at: 'u[].self[]', ...unnamedCycle },
+          { at: 'u[].self[]', ...unnamedCycle },
+        ]),
+      ]);
     });
 
     describe('walked afresh by a second declaration', () => {
@@ -2659,10 +2669,10 @@ describe('walkSchemas: recursion', () => {
       return Array.from({ length: count }, (_, index) => reentryGraph(index + 1));
     }
 
-    /** The graph walked from its three roots, each an export of its own in one declaration. */
+    /** The graph walked from its three roots, each an export with a declaration of its own. */
     function walkedFromRoots(graph: ReentryGraph) {
       const located = graph.roots.map((root, position) => ({
-        at: placeAt(`r${position}`),
+        at: placeIn(`r${position}`, position),
         schema: graph.schemas[root]!,
       }));
       return walkSchemas(located, () => undefined);
@@ -2782,7 +2792,7 @@ describe('walkSchemas: recursion', () => {
         () => undefined,
       );
 
-      const failure = refused([{ at: 'e1[].d', ...dateRefused }]);
+      const failure = refused([{ at: 'd', ...dateRefused }]);
       expect(refusalsOf(walked)).toEqual({ located: [failure, failure, failure], defs: {} });
     });
   });
@@ -2845,7 +2855,7 @@ describe('walkSchemas: recursion', () => {
       );
 
       expect(constructsOf(walked)).toEqual([[writtenTooDeep], [writtenTooDeep]]);
-      expect(refusalSitesOf(walked)).toEqual([['exports.body'], ['exports.body']]);
+      expect(refusalSitesOf(walked)).toEqual([['defs.deep'], ['defs.deep']]);
     });
 
     test('a second schema with a taken id used at two locations is the duplicate walked at the first, at both', () => {
@@ -2873,13 +2883,15 @@ describe('walkSchemas: recursion', () => {
         () => undefined,
       );
 
-      const duplicate = refused([{ at: '', construct: 'two schemas with .meta({ id: "tree" })' }]);
+      const taken = { at: '', construct: 'two schemas with .meta({ id: "tree" })' };
+      const duplicate = refused([taken, taken]);
       expect(refusalsOf(walked).located).toEqual([
         walkedTo({ type: 'ref', name: 'tree' }),
         duplicate,
         duplicate,
       ]);
-      expect(refusalSitesOf(walked)).toEqual([[], ['exports.success'], ['exports.success']]);
+      const sites = ['defs.tree', 'defs.tree'];
+      expect(refusalSitesOf(walked)).toEqual([[], sites, sites]);
     });
 
     describe('reached by two Endpoints', () => {
@@ -2891,7 +2903,7 @@ describe('walkSchemas: recursion', () => {
         instead: '.meta({ id }) only on a recursive schema',
       };
 
-      test('an id off a cycle is told once, at the first, with the other Endpoint in alsoIn', () => {
+      test('an id off a cycle is told once, at its def', () => {
         const money = z.object({ amount: z.int() }).meta({ id: 'money' });
 
         const validated = validatedByTwo(z.object({ paid: money }));
@@ -2901,16 +2913,16 @@ describe('walkSchemas: recursion', () => {
           failures: [
             {
               kind: 'not-allowed',
-              location: 'endpoints.GET /first (getFirst) success.body.paid',
+              location: 'defs.money',
               ...acyclicMoney,
-              alsoIn: ['endpoints.GET /second (getSecond)'],
+              alsoIn: [],
               origin: undefined,
             },
           ],
         });
       });
 
-      test('a second schema with a taken id is told once, at the first, with the other Endpoint in alsoIn', () => {
+      test('a second schema with a taken id is told once, at its def', () => {
         const first: z.ZodType = z
           .object({
             get e1() {
@@ -2933,9 +2945,9 @@ describe('walkSchemas: recursion', () => {
           failures: [
             {
               kind: 'not-allowed',
-              location: 'endpoints.GET /first (getFirst) success.body.first',
+              location: 'defs.shared',
               construct: 'two schemas with .meta({ id: "shared" })',
-              alsoIn: ['endpoints.GET /second (getSecond)'],
+              alsoIn: [],
               origin: undefined,
             },
           ],
@@ -3029,7 +3041,10 @@ describe('walkSchemas: a def that fails on its own is judged by every rule over 
         ),
       );
 
-      expect(constructsOf(walked)).toEqual([['z.date()'], [duplicateOf('tree')]]);
+      expect(constructsOf(walked)).toEqual([
+        ['z.date()'],
+        [duplicateOf('tree'), duplicateOf('tree')],
+      ]);
     });
 
     test('an id the walk refuses is renamed by its fix, so no duplicate is told', () => {
@@ -3427,7 +3442,7 @@ describe('walkSchemas: depth', () => {
       failures: [
         {
           kind: 'not-allowed',
-          location: `endpoints.GET /tree (getTree) success.body${'.next'.repeat(depth)}`,
+          location: `defs.level${depth - 1} next`,
           construct: 'z.date()',
           instead: 'z.iso.datetime()',
           alsoIn: [],

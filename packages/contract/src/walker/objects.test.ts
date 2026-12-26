@@ -869,7 +869,7 @@ describe('validateRoot: a record keyed by an enum or literal fails wherever it s
     expect(failures).toEqual([{ ...refusedKeyed, location }]);
   });
 
-  test('a record keyed by an enum in a recursive def fails once, where the walk first meets it', () => {
+  test('a record keyed by an enum in a recursive def fails once, at the def', () => {
     const tree = z
       .object({
         totals: keyed(),
@@ -882,8 +882,7 @@ describe('validateRoot: a record keyed by an enum or literal fails wherever it s
 
     const failures = failuresIn(contractWith({ input: { body }, success: { status: 200, body } }));
 
-    const location = `${echoSite} input.body.first.totals`;
-    expect(failures).toEqual([{ ...refusedKeyed, location }]);
+    expect(failures).toEqual([{ ...refusedKeyed, location: 'defs.tree totals' }]);
   });
 
   test('a record keyed by a string is allowed wherever one is written', () => {

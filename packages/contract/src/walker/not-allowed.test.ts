@@ -545,7 +545,7 @@ describe('walkSchemas: the checks of a failed node are judged by the node it was
       return tree;
     };
     const length = (at: string) => failureAt(at, minLengthName);
-    const leafFailure = (at: string) => failureAt(`${at}[]<|1>`, 'z.date()', 'z.iso.datetime()');
+    const leafFailure = failureAt('[]<|1>', 'z.date()', 'z.iso.datetime()');
 
     const uses = [
       {
@@ -597,7 +597,7 @@ describe('walkSchemas: the checks of a failed node are judged by the node it was
 
         expect(walked.located[0]).toEqual({
           kind: 'not-allowed',
-          failures: [...around, leafFailure(at), ...(checked ? [length(at)] : [])],
+          failures: [...around, leafFailure, ...(checked ? [length(at)] : [])],
         });
       },
     );
@@ -609,7 +609,7 @@ describe('walkSchemas: the checks of a failed node are judged by the node it was
         .refine(isFilled)
         .meta({ id: 'tree' });
 
-      expect(walkBody(tree)).toEqual(refusedAll([leafFailure(''), failureAt('', refineName)]));
+      expect(walkBody(tree)).toEqual(refusedAll([leafFailure, failureAt('', refineName)]));
     });
   });
 

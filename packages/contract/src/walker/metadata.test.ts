@@ -82,7 +82,7 @@ describe('walkSchemas: metadata', () => {
       const order = z.object({ money: z.string().meta({ id }) });
 
       expect(walkBody(order)).toEqual(
-        refusedAt('money', `.meta({ id: ${JSON.stringify(id)} })`, 'a camelCase name'),
+        refusedAt('', `.meta({ id: ${JSON.stringify(id)} })`, 'a camelCase name'),
       );
     },
   );
@@ -91,7 +91,7 @@ describe('walkSchemas: metadata', () => {
     // @ts-expect-error TS2322 zod types an id as a string
     const order = z.object({ money: z.string().meta({ id: 42 }) });
 
-    expect(walkBody(order)).toEqual(refusedAt('money', '.meta({ id }) that is not a string'));
+    expect(walkBody(order)).toEqual(refusedAt('', '.meta({ id }) that is not a string'));
   });
 
   test('a description that is not a string fails', () => {

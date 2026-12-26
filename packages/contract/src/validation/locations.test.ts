@@ -636,14 +636,8 @@ describe('failure lines: a refusal inside a schema reached at two places', () =>
       [firstName as string]: wrapped[0]?.schema as z.ZodType,
       [secondName as string]: wrapped[1]?.schema as z.ZodType,
     });
-    const places = [
-      `input.body${tailTextOf(inField(firstName as string, wrapped[0]?.leaves[0]?.steps ?? []))}`,
-      `input.body${tailTextOf(inField(secondName as string, wrapped[1]?.leaves[0]?.steps ?? []))}`,
-    ];
-    const [first] = [...places].sort();
-    const site = 'endpoints.POST /things (getThing)';
     const lines = dated.leaves.map(
-      ({ steps }) => `${site} ${first}${tailTextOf(inField('c', steps))} ${dateLine}`,
+      ({ steps }) => `defs.shared ${tailTextOf(inField('c', steps)).slice(1)} ${dateLine}`,
     );
     const crossed = [...wrapped, dated].flatMap(({ leaves }) =>
       leaves.flatMap((leaf) => leaf.crossing),
@@ -651,7 +645,7 @@ describe('failure lines: a refusal inside a schema reached at two places', () =>
     return { body, lines, crossed };
   }
 
-  test('it is told at the first place, followed by the steps inside the schema, in random nested schemas', () => {
+  test('it is told from the def, followed by the steps inside it, in random nested schemas', () => {
     const wrong: string[] = [];
     const crossed = new Set<Construct>();
 
