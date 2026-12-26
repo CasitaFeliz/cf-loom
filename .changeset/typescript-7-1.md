@@ -8,4 +8,4 @@
 "@cf-loom/testing": patch
 ---
 
-The README promises TypeScript `~7.1.2`, the release cf-loom is now built and tested with, in place of `~7.0.2`. The types the packages publish are the same as before. On 7.1, a Consumer that emits declarations and links its Contract Package, as in a pnpm workspace, must list `zod` in its `dependencies`, as the README says: one listed only in `devDependencies` is TS2883.
+The README promises TypeScript `~7.1.2`, the release cf-loom is now built and tested with, in place of `~7.0.2`. The types the packages publish are the same as before. On 7.1, a package that emits declarations and links a Contract Package or a Definitions Package, as in a pnpm workspace, must install `zod` and `@cf-loom/contract` as the README says: one listed only in `devDependencies` can be TS2883.
