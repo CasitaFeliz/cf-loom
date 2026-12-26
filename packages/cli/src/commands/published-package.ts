@@ -28,6 +28,7 @@ import {
 import type { DistTag } from '../versioning/index.ts';
 import { type CopiedFile, removeStaged, stagedIn } from '../writing/index.ts';
 import { checkedEntryOf, type EntryToCheck } from './built-entry.ts';
+import type { Stopped } from './exit.ts';
 import type { Run } from './run.ts';
 
 /** What a publish does with the package it built: puts it out, or stops before `npm publish`. */
@@ -51,7 +52,7 @@ export type ToPublish = {
 
 /** How a publish ends: the version put, or built and left unput on a dry run, or why not, and the lines naming a staging folder it could not remove. */
 export type PublishedPackage = {
-  readonly put: FolderPublished | { readonly kind: 'built' };
+  readonly put: FolderPublished | { readonly kind: 'built' } | Stopped;
   readonly left: readonly string[];
 };
 
@@ -98,7 +99,7 @@ export async function publishedPackageOf(
   const npm = { directory: project.directory, env: run.env };
   const name = toPublish.listing.packageName;
   const files = await stagedFilesOf(npm, name, toPublish);
-  if (files.kind === 'failed') {
+  if (files.kind !== 'files') {
     return { put: files, left: [] };
   }
   const staged = stagedIn(project.directory, name, files);
@@ -143,7 +144,7 @@ function stagedPackageOf(
 async function builtAndPublished(
   npm: NpmPlace,
   { mode, build, packing, tag, listing }: StagedPackage,
-): Promise<PublishedPackage['put']> {
+): Promise<Exclude<PublishedPackage['put'], Stopped>> {
   const built = await builtAs(build);
   if (built.kind === 'failed') {
     return built;
@@ -178,7 +179,7 @@ async function stagedFilesOf(
   npm: NpmPlace,
   name: string,
   { project, published, text, peerRanges }: ToPublish,
-): Promise<StagedFiles | Failed> {
+): Promise<StagedFiles | Failed | Stopped> {
   switch (published.kind) {
     case 'service':
     case 'application': {
@@ -194,12 +195,16 @@ async function stagedFilesOf(
 /** A Definitions Package's files: its own as `npm pack` lists them, with its package.json and `snapshot.json` written over. */
 async function definitionsFilesOf(
   npm: NpmPlace,
-  { directory, manifest: source }: Pick<Project, 'directory' | 'manifest'>,
+  {
+    directory,
+    packageName,
+    manifest: source,
+  }: Pick<Project, 'directory' | 'packageName' | 'manifest'>,
   { published, text, peerRanges }: DefinitionsToStage,
-): Promise<StagedFiles | Failed> {
-  const manifest = definitionsManifestOf(source, published, { peerRanges });
+): Promise<StagedFiles | Failed | Stopped> {
+  const manifest = definitionsManifestOf(source, published, { packageName, peerRanges });
   if (manifest.kind === 'unpublishable') {
-    return { kind: 'failed', message: manifest.line };
+    return { kind: 'stopped', exit: { status: 3, stdout: [], stderr: manifest.lines } };
   }
   const packed = await packedPathsOf(npm);
   if (packed.kind === 'failed') {

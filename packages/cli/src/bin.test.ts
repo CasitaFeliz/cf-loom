@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -6282,6 +6282,231 @@ describe.concurrent('cf-loom check, the version publish would take', () => {
   });
 });
 
+/** A package.json's text with the members of `base` and those written in `members`, which keeps what `JSON.stringify` does not write, as `-0` and an own `__proto__` key. */
+function manifestTextWith(base: Readonly<Record<string, unknown>>, members: string): string {
+  const text = JSON.stringify(base);
+  return members === '' ? text : `${text.slice(0, -1)},${members}}`;
+}
+
+/** `aBuiltDefinitions` named `name`, its package.json also holding `members`, written as JSON text. */
+function aDefinitionsPackageWriting(name: string, members: string): Files {
+  const files = aBuiltDefinitions({ name });
+  const manifest = JSON.parse(files['package.json']!);
+  return { ...files, 'package.json': manifestTextWith(manifest, members) };
+}
+
+/** Runs `publish --dry-run` on a built Definitions Package against an empty registry that is npm's default. */
+async function dryRunOfDefinitions(lab: Lab, name: string, members: string) {
+  const project = await aGeneratedProject(lab, aDefinitionsPackageWriting(name, members));
+  const registry = await lab.aRegistry({});
+  const env = lab.anNpmEnvironment({ userConfig: defaultLoginTo(registry) });
+  const ran = await cfLoomWith(project, env, 'publish', '--dry-run');
+  return { ran, registry, project };
+}
+
+/** How a dry run of a first version ends: refused with the lines given, or would publish when there are none. */
+function dryRunEndOf(registry: Registry, name: string, refused: readonly string[]) {
+  const checked = `${neverPublished(registry, name)}\n`;
+  const would = `Would publish ${name}@1.0.0 (first version): --dry-run stopped before npm publish`;
+  return refused.length === 0
+    ? { status: 0, stdout: `${checked}${would}\n`, stderr: '' }
+    : { status: 3, stdout: checked, stderr: `${refused.join('\n')}\n` };
+}
+
+type NpmError = { readonly code: string; readonly summary: string };
+
+/**
+ * Publishes with the npm on PATH, as `publish` puts the folder it stages, a folder holding only the
+ * package.json given; the error npm ended with, if it did.
+ */
+function npmPublishing(lab: Lab, manifest: string, userConfig: string) {
+  const folder = lab.aFolder();
+  writeFileSync(join(folder, 'package.json'), manifest);
+  const args = ['publish', folder, '--tag', 'latest', '--ignore-scripts', '--json'];
+  const env = lab.anNpmEnvironment({ userConfig });
+  const options = { cwd: folder, env, encoding: 'utf8' } as const;
+  return new Promise<NpmError | undefined>((resolve) => {
+    execFile('npm', args, options, (error, stdout) => {
+      resolve(error === null ? undefined : JSON.parse(stdout).error);
+    });
+  });
+}
+
+/** The error the npm on PATH publishes a package of this name and these members with, to a registry of its own. */
+async function npmErrorOf(lab: Lab, name: string, members: string) {
+  const registry = await lab.aRegistry({});
+  const manifest = manifestTextWith({ name, version: '1.0.0' }, members);
+  return npmPublishing(lab, manifest, defaultLoginTo(registry));
+}
+
+const definitionsNames = ['@org/definitions', 'definitions'] as const;
+
+const privateLine =
+  'package.json marks the package private, which npm refuses to publish: remove its private field';
+
+/** Values of `private`, each as written in package.json, and whether npm reads it as true. */
+const privateRows = [
+  ['absent', '', false],
+  ['true', '"private":true', true],
+  ['false', '"private":false', false],
+  ['0', '"private":0', false],
+  ['-0', '"private":-0', false],
+  ['1', '"private":1', true],
+  ['an empty string', '"private":""', false],
+  ['the string false', '"private":"false"', true],
+  ['null', '"private":null', false],
+  ['an empty object', '"private":{}', true],
+  ['an empty array', '"private":[]', true],
+] as const;
+
+const accessLineOf = (access: 'restricted' | 'private') =>
+  `package.json has publishConfig.access "${access}", which npm 12 refuses for an unscoped package`;
+
+const provenanceLine =
+  "package.json's publishConfig sets provenance and provenance-file together, which npm 12 refuses to publish";
+
+const provenancePairSummary = 'provenance and provenanceFile cannot be used together';
+
+/** The line a publish refuses a `publishConfig` with: npm's rule it stands for, if it has one. */
+type PublishConfigRefusal = 'restricted' | 'private' | 'provenance' | undefined;
+
+/** Values of `publishConfig`, each as written in package.json, with what refuses it unscoped and scoped. */
+const publishConfigRows = [
+  ['absent', '', undefined, undefined],
+  ['access restricted', '"publishConfig":{"access":"restricted"}', 'restricted', undefined],
+  ['access private', '"publishConfig":{"access":"private"}', 'private', undefined],
+  ['access public', '"publishConfig":{"access":"public"}', undefined, undefined],
+  ['access Restricted', '"publishConfig":{"access":"Restricted"}', undefined, undefined],
+  ['access a list', '"publishConfig":{"access":["restricted"]}', undefined, undefined],
+  [
+    'access under __proto__',
+    '"publishConfig":{"__proto__":{"access":"restricted"}}',
+    undefined,
+    undefined,
+  ],
+  ['the string access', '"publishConfig":"access"', undefined, undefined],
+  [
+    'provenance with a provenance-file',
+    '"publishConfig":{"provenance":true,"provenance-file":"x.sigstore"}',
+    'provenance',
+    'provenance',
+  ],
+  [
+    'the string provenance with a provenance-file',
+    '"publishConfig":{"provenance":"true","provenance-file":"x.sigstore"}',
+    undefined,
+    undefined,
+  ],
+  [
+    'provenance with an empty provenance-file',
+    '"publishConfig":{"provenance":true,"provenance-file":""}',
+    undefined,
+    undefined,
+  ],
+  [
+    'provenance with provenanceFile',
+    '"publishConfig":{"provenance":true,"provenanceFile":"x.sigstore"}',
+    undefined,
+    undefined,
+  ],
+] as const;
+
+function publishConfigLinesOf(refusal: PublishConfigRefusal): readonly string[] {
+  switch (refusal) {
+    case undefined:
+      return [];
+    case 'provenance':
+      return [provenanceLine];
+    case 'restricted':
+    case 'private':
+      return [accessLineOf(refusal)];
+  }
+}
+
+/** Which of the two refusals cf-loom stands for npm ended with, if either. */
+function npmRefusalOf(error: NpmError | undefined): 'access' | 'provenance' | undefined {
+  if (error?.code === 'EUNSCOPED') {
+    return 'access';
+  }
+  return error?.summary === provenancePairSummary ? 'provenance' : undefined;
+}
+
+const isNpm11 = execFileSync('npm', ['--version'], { encoding: 'utf8' }).startsWith('11.');
+
+/**
+ * What the npm on PATH refuses of what cf-loom refuses: all of it, but npm 11 sends `access`
+ * `private` to the registry and has no check of the provenance pair.
+ */
+function npmRefusalExpected(refusal: PublishConfigRefusal) {
+  switch (refusal) {
+    case undefined:
+      return undefined;
+    case 'restricted':
+      return 'access';
+    case 'private':
+      return isNpm11 ? undefined : 'access';
+    case 'provenance':
+      return isNpm11 ? undefined : 'provenance';
+  }
+}
+
+const registryKeyLine = (key: string) =>
+  `package.json's publishConfig has ${key}, which npm publish reads and npm view does not, so cf-loom would read the Baseline on one registry and publish on another: set it in .npmrc instead`;
+
+/** The registries of a package.json's redirecting `publishConfig`: npm's default, and the other one a row names. */
+type Registries = { readonly configured: Registry; readonly other: Registry };
+
+/** The user config that makes `configured` npm's default, gives `@other` the other registry and logs in to both. */
+function loginToBoth({ configured, other }: Registries): string {
+  const otherScope = `@other:registry=${other.url}/\n//${other.host}/:_authToken=${token}\n`;
+  return `${defaultLoginTo(configured)}${otherScope}`;
+}
+
+/** A `publishConfig` as written in package.json, `$B` standing for the other registry and `$A` for npm's default. */
+function publishConfigWriting(json: string, { configured, other }: Registries): string {
+  const written = json.replaceAll('$A', `${configured.url}/`).replaceAll('$B', `${other.url}/`);
+  return `"publishConfig":${written}`;
+}
+
+/** For which package names npm puts to another registry than the one its configuration gives the package, or `crashes` when it puts to none. */
+type Redirects = 'both' | 'scoped' | 'neither' | 'crashes';
+
+/**
+ * Values of `publishConfig` as written in package.json, each with the keys cf-loom names, as it
+ * prints them, and the names npm redirects.
+ */
+const registryRows: readonly (readonly [string, readonly string[], Redirects])[] = [
+  ['{"registry":"$B"}', ['registry'], 'both'],
+  ['{"registry":"$A"}', ['registry'], 'neither'],
+  ['{"registry":5}', ['registry'], 'crashes'],
+  ['{"@org:registry":"$B"}', ['@org:registry'], 'scoped'],
+  ['{"@ORG:REGISTRY":"$B"}', ['@ORG:REGISTRY'], 'neither'],
+  ['{"@other:registry":"$B"}', ['@other:registry'], 'neither'],
+  ['{"x@org:registry":"$B"}', ['x@org:registry'], 'neither'],
+  ['{"org:registry":"$B"}', [], 'neither'],
+  ['{"a\\n@b:registry":"$B"}', ['"a\\n@b:registry"'], 'neither'],
+  ['{"@a\\nb:registry":"$B"}', [], 'neither'],
+  ['{"Registry":"$B"}', [], 'neither'],
+  ['{"scope":"@other"}', ['scope'], 'both'],
+  ['{"scope":""}', ['scope'], 'neither'],
+  ['{"scope":"@org","@org:registry":"$B"}', ['scope', '@org:registry'], 'both'],
+  ['{"__proto__":{"registry":"$B"}}', [], 'neither'],
+  ['{"constructor":"$B"}', [], 'neither'],
+  ['{"access":"public"}', [], 'neither'],
+  ['{"//host/:_authToken":"t"}', [], 'neither'],
+  ['["registry"]', [], 'neither'],
+  ['"registry"', [], 'neither'],
+];
+
+/** How many puts npm sends the default and the other registry for the package of a name. */
+function putsExpected(redirects: Redirects, name: string) {
+  if (redirects === 'crashes') {
+    return { configured: 0, other: 0 };
+  }
+  const isRedirected = redirects === 'both' || (redirects === 'scoped' && name.startsWith('@'));
+  return isRedirected ? { configured: 0, other: 1 } : { configured: 1, other: 0 };
+}
+
 describe.concurrent('cf-loom publish', () => {
   test('publish fails when contract.snapshot.json is out of date, before it reads the registry', async ({
     lab,
@@ -8008,24 +8233,81 @@ describe.concurrent('cf-loom publish', () => {
     },
   );
 
-  test('a Definitions Package’s publishConfig.registry still decides where its version is put', async ({
+  test.for(
+    registryRows.flatMap(([json, keys, redirects]) =>
+      definitionsNames.map((name) => [json, name, keys, redirects] as const),
+    ),
+  )(
+    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run exactly when it names a registry, and npm publish would put it elsewhere only then',
+    async ([json, name, keys, redirects], { lab }) => {
+      const registries = {
+        configured: await lab.aRegistry({}),
+        other: await lab.aRegistry({}),
+      };
+      const userConfig = loginToBoth(registries);
+      const members = publishConfigWriting(json, registries);
+      const project = await aGeneratedProject(lab, aDefinitionsPackageWriting(name, members));
+
+      const env = lab.anNpmEnvironment({ userConfig });
+      const ran = await cfLoomWith(project, env, 'publish', '--dry-run');
+      const manifest = manifestTextWith({ name, version: '1.0.0' }, members);
+      await npmPublishing(lab, manifest, userConfig);
+
+      const { configured, other } = registries;
+      expect(ran).toEqual(dryRunEndOf(configured, name, keys.map(registryKeyLine)));
+      const puts = {
+        configured: putRequestsOf(configured).length,
+        other: putRequestsOf(other).length,
+      };
+      expect(puts).toEqual(putsExpected(redirects, name));
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('a Definitions Package’s publishConfig.registry fails publish, asking to set it in .npmrc, and neither registry receives a put', async ({
     lab,
   }) => {
-    const reading = await lab.aRegistry({});
-    const publishing = await lab.aRegistry({});
-    const publishConfig = { registry: `${publishing.url}/` };
+    const registries = { configured: await lab.aRegistry({}), other: await lab.aRegistry({}) };
+    const publishConfig = { registry: `${registries.other.url}/` };
     const project = await aGeneratedProject(lab, aBuiltDefinitions({ publishConfig }));
-    const publishingLogin = `//${publishing.host}/:_authToken=${token}\n`;
-    const env = lab.anNpmEnvironment({
-      userConfig: `${defaultLoginTo(reading)}${publishingLogin}`,
-    });
+    const env = lab.anNpmEnvironment({ userConfig: loginToBoth(registries) });
 
     const ran = await cfLoomWith(project, env, 'publish');
 
-    expect(ran).toMatchObject({ status: 0, stderr: '' });
-    const distTags = { latest: '1.0.0' };
-    expect(putsOf(publishing)).toEqual([{ name: '@org/definitions', version: '1.0.0', distTags }]);
-    expect(putRequestsOf(reading)).toEqual([]);
+    const checked = `${neverPublished(registries.configured, '@org/definitions')}\n`;
+    const stderr = `${registryKeyLine('registry')}\n`;
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr });
+    expect(putRequestsOf(registries.configured)).toEqual([]);
+    expect(putRequestsOf(registries.other)).toEqual([]);
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test('a Definitions Package’s publishConfig.registry set to nothing fails dry-run', async ({
+    lab,
+  }) => {
+    const members = '"publishConfig":{"registry":""}';
+
+    const { ran, registry } = await dryRunOfDefinitions(lab, '@org/definitions', members);
+
+    const refused = [registryKeyLine('registry')];
+    expect(ran).toEqual(dryRunEndOf(registry, '@org/definitions', refused));
+  });
+
+  test('a registry key holding a line break is named on one line', async ({ lab }) => {
+    const members = '"publishConfig":{"a\\n@b:registry":"x","@org:registry":"x"}';
+
+    const { ran, registry } = await dryRunOfDefinitions(lab, '@org/definitions', members);
+
+    const refused = ['"a\\n@b:registry"', '@org:registry'].map(registryKeyLine);
+    expect(ran).toEqual(dryRunEndOf(registry, '@org/definitions', refused));
+  });
+
+  test('a key whose @ comes before a line break is no registry key', async ({ lab }) => {
+    const members = '"publishConfig":{"@a\\nb:registry":"x"}';
+
+    const { ran, registry } = await dryRunOfDefinitions(lab, '@org/definitions', members);
+
+    expect(ran).toEqual(dryRunEndOf(registry, '@org/definitions', []));
   });
 
   test.for([
@@ -8145,19 +8427,137 @@ describe.concurrent('cf-loom publish', () => {
     expect(putsOf(registry)).toHaveLength(1);
   });
 
-  test('npm refusing the publish is a tooling error with the first line of its summary after the lines of the Check, and nothing is put or left behind', async ({
+  test('npm refusing the publish is a tooling error with the first line of its summary after the lines of the Check, and dry-run did not see it', async ({
+    lab,
+  }) => {
+    const manifest = JSON.stringify({ name: 'orders-service', type: 'module' });
+    const project = await aGeneratedProject(lab, { ...aRoot(), 'package.json': manifest });
+    const registry = await lab.aRegistry({});
+    const userConfig = `${defaultLoginTo(registry)}access=restricted\n`;
+    const env = lab.anNpmEnvironment({ userConfig });
+
+    const dry = await cfLoomWith(project, env, 'publish', '--dry-run');
+    const ran = await cfLoomWith(project, env, 'publish');
+
+    const name = 'contract-orders-service';
+    const refused = `npm publish ${name}@1.0.0 failed (EUNSCOPED: Can't restrict access to unscoped packages.)`;
+    const checked = `${neverPublished(registry, name)}\n`;
+    expect(dry).toEqual(dryRunEndOf(registry, name, []));
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${refused}\n` });
+    expect(putRequestsOf(registry)).toEqual([]);
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test.for(
+    privateRows.flatMap(([label, members, refused]) =>
+      definitionsNames.map((name) => [label, name, members, refused] as const),
+    ),
+  )(
+    'a Definitions Package whose private is %s (%s) fails publish --dry-run exactly when npm refuses to publish it',
+    async ([, name, members, refused], { lab }) => {
+      const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
+      const npmError = await npmErrorOf(lab, name, members);
+
+      expect(ran).toEqual(dryRunEndOf(registry, name, refused ? [privateLine] : []));
+      expect(npmError?.code).toBe(refused ? 'EPRIVATE' : undefined);
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('publish of a private Definitions Package exits 3 before staging: npm runs neither pack nor publish, and nothing is put or left behind', async ({
     lab,
   }) => {
     const project = await aGeneratedProject(lab, aBuiltDefinitions({ private: true }));
 
-    const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+    const { ran, registry, recording } = await publishedRecording(lab, project);
 
-    const refused =
-      'npm publish @org/definitions@1.0.0 failed (EPRIVATE: This package has been marked as private)';
     const checked = `${neverPublished(registry, '@org/definitions')}\n`;
-    expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${refused}\n` });
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${privateLine}\n` });
+    const staging = recording.calls().filter(({ args }) => /^(pack|publish)$/.test(args[0]!));
+    expect(staging).toEqual([]);
     expect(putRequestsOf(registry)).toEqual([]);
     expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test.for(
+    publishConfigRows.flatMap(([label, members, unscoped, scoped]) => [
+      [label, '@org/definitions', members, scoped] as const,
+      [label, 'definitions', members, unscoped] as const,
+    ]),
+  )(
+    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run exactly when npm 12 refuses its access or its provenance pair',
+    async ([, name, members, refusal], { lab }) => {
+      const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
+      const npmError = await npmErrorOf(lab, name, members);
+
+      expect(ran).toEqual(dryRunEndOf(registry, name, publishConfigLinesOf(refusal)));
+      expect(npmRefusalOf(npmError)).toBe(npmRefusalExpected(refusal));
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('an unscoped Definitions Package with publishConfig.access restricted fails publish, and nothing is put', async ({
+    lab,
+  }) => {
+    const manifest = { name: 'definitions', publishConfig: { access: 'restricted' } };
+    const project = await aGeneratedProject(lab, aBuiltDefinitions(manifest));
+    const registry = await lab.aRegistry({});
+    const env = lab.anNpmEnvironment({ userConfig: defaultLoginTo(registry) });
+
+    const ran = await cfLoomWith(project, env, 'publish');
+
+    const checked = `${neverPublished(registry, 'definitions')}\n`;
+    const stderr = `${accessLineOf('restricted')}\n`;
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr });
+    expect(putRequestsOf(registry)).toEqual([]);
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test('a Definitions Package refused for several fields prints one line for each, private first, then its registry keys, access, provenance and its first dependency range', async ({
+    lab,
+  }) => {
+    const manifest = {
+      name: 'definitions',
+      private: true,
+      publishConfig: {
+        registry: 'http://127.0.0.1:1/',
+        access: 'restricted',
+        provenance: true,
+        'provenance-file': 'x',
+      },
+      dependencies: { left: 'workspace:^', right: 'file:../right' },
+    };
+    const project = await aGeneratedProject(lab, aBuiltDefinitions(manifest));
+    const registry = await lab.aRegistry({});
+    const env = lab.anNpmEnvironment({ userConfig: defaultLoginTo(registry) });
+
+    const ran = await cfLoomWith(project, env, 'publish', '--dry-run');
+
+    const lists = 'package.json lists left in dependencies as workspace:^';
+    const range = `${lists}, no registry range cf-loom keeps (a version, range or tag, or an npm: alias of one under a lower-case package name)`;
+    const lines = [
+      privateLine,
+      registryKeyLine('registry'),
+      accessLineOf('restricted'),
+      provenanceLine,
+      range,
+    ];
+    expect(ran).toEqual(dryRunEndOf(registry, 'definitions', lines));
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test('a Service whose own package.json is private publishes its Contract Package', async ({
+    lab,
+  }) => {
+    const manifest = JSON.stringify({ name: '@org/orders-service', type: 'module', private: true });
+    const project = await aGeneratedProject(lab, { ...aRoot(), 'package.json': manifest });
+
+    const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+    expect(ran).toMatchObject({ status: 0, stderr: '' });
+    expect(putsOf(registry)).toHaveLength(1);
   });
 
   test('a project without typescript is a tooling error, and nothing is put or left behind', async ({

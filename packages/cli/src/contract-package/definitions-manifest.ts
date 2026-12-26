@@ -1,13 +1,14 @@
 import type { PeerRanges, PublishedDefinitionsSnapshot } from '@cf-loom/contract/internal';
-import { isPackageName } from '../loading/index.ts';
+import { isPackageName, type PackageName } from '../loading/index.ts';
 import { cfLoomOf, manifestFileOf, type Packaging } from './manifest.ts';
 import type { PackageFile } from './modules.ts';
 import { packagePaths } from './paths.ts';
+import { refusedFieldLinesOf } from './refused-fields.ts';
 
-/** A Definitions Package's package.json as published, or the line saying why it cannot be. */
+/** A Definitions Package's package.json as published, or the lines saying why it cannot be. */
 export type DefinitionsManifest =
   | { readonly kind: 'manifest'; readonly file: PackageFile }
-  | { readonly kind: 'unpublishable'; readonly line: string };
+  | { readonly kind: 'unpublishable'; readonly lines: readonly string[] };
 
 /** The fields of a package.json whose dependencies npm installs with the package. */
 const installedFields = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
@@ -27,17 +28,19 @@ const aliasedPackage = /^npm:((?:@[^@]*\/)?[^@]*)(?:@(.*))?$/i;
 /** A dependency a package.json lists under a field. */
 type Listed = { readonly field: string; readonly name: string; readonly range: string };
 
+/** What a Definitions Package's package.json is published with: the package's name and the peer ranges it declares. */
+type ToDeclare = { readonly packageName: PackageName } & Pick<Packaging, 'peerRanges'>;
+
 /**
  * A Definitions Package's own package.json as published: its version, its peers with `zod` and
  * `@cf-loom/contract` set to the ranges the CLI declares, and `cfLoom`, `snapshot.json`
  * in its `files`, and neither `publishConfig.tag` nor `packageExtensions`, which only the project
- * itself reads; refused when it depends on a range that is no registry range cf-loom keeps, a
- * peer read after those two are set.
+ * itself reads; or the lines of the fields and of the first dependency range it is refused for.
  */
 export function definitionsManifestOf(
   source: Readonly<Record<string, unknown>>,
   published: PublishedDefinitionsSnapshot,
-  { peerRanges }: Pick<Packaging, 'peerRanges'>,
+  { packageName, peerRanges }: ToDeclare,
 ): DefinitionsManifest {
   const manifest = {
     ...withoutPackageExtensionsOf(source),
@@ -47,15 +50,23 @@ export function definitionsManifestOf(
     peerDependencies: peerRanges,
     cfLoom: cfLoomOf(published),
   };
+  const lines = [...refusedFieldLinesOf(manifest, packageName), ...uninstallableLinesOf(manifest)];
+  return lines.length > 0
+    ? { kind: 'unpublishable', lines }
+    : { kind: 'manifest', file: manifestFileOf(manifest) };
+}
+
+/** The line of the first dependency npm does not resolve from the registry, if there is one. */
+function uninstallableLinesOf(manifest: Readonly<Record<string, unknown>>): readonly string[] {
   const uninstallable = uninstallableDependencyOf(manifest);
-  if (uninstallable !== undefined) {
-    const { field, name: dependency, range } = uninstallable;
-    const lists = `package.json lists ${dependency} in ${field} as ${range}`;
-    return unpublishable(
-      `${lists}, no registry range cf-loom keeps (a version, range or tag, or an npm: alias of one under a lower-case package name)`,
-    );
+  if (uninstallable === undefined) {
+    return [];
   }
-  return { kind: 'manifest', file: manifestFileOf(manifest) };
+  const { field, name: dependency, range } = uninstallable;
+  const lists = `package.json lists ${dependency} in ${field} as ${range}`;
+  return [
+    `${lists}, no registry range cf-loom keeps (a version, range or tag, or an npm: alias of one under a lower-case package name)`,
+  ];
 }
 
 /**
@@ -74,10 +85,6 @@ export function publishedPeersOf(
     (entry): entry is [string, string] => typeof entry[1] === 'string',
   );
   return { ...Object.fromEntries(listedRanges), ...ranges };
-}
-
-function unpublishable(line: string): DefinitionsManifest {
-  return { kind: 'unpublishable', line };
 }
 
 /** The package.json without `packageExtensions`, which npm 12 honors only at the project's root and refuses to publish. */
