@@ -219,14 +219,18 @@ function excerptOf(printed: unknown): string {
     : json;
 }
 
+/** Why a call failed: npm's own refusal, the summary of an error npm gives no code, or, when npm printed no error, all it wrote on stderr. */
 function refusalOf(call: NpmCall, ended: Extract<ChildRan, { kind: 'errored' }>): Refused | Failed {
   const printed = jsonOf(call, ended.stdout);
   const error = printed.kind === 'json' ? errorOf(printed.value) : undefined;
   if (error === undefined) {
-    const reason = exitReasonOf([ended.stderr], ended.status);
+    const reason = exitReasonOf([lineOf(ended.stderr)], ended.status);
     return failed(`${call.label} failed: ${reason}`);
   }
   const { code, summary } = error;
+  if (code === undefined) {
+    return failed(`${call.label} failed: ${summary}`);
+  }
   const message = lineOf(`${call.label} failed (${code}: ${summary})`);
   return {
     kind: 'refused',
@@ -237,12 +241,12 @@ function refusalOf(call: NpmCall, ended: Extract<ChildRan, { kind: 'errored' }>)
   };
 }
 
-function errorOf(printed: unknown): { code: string; summary: string } | undefined {
+function errorOf(printed: unknown): { code: string | undefined; summary: string } | undefined {
   const error = ownOf(printed, 'error');
   const code = ownOf(error, 'code');
   const summary = ownOf(error, 'summary');
-  return typeof code === 'string' && typeof summary === 'string'
-    ? { code, summary: firstLineOf(summary) }
+  return isText(summary) && (isText(code) || summary.trim() !== '')
+    ? { code: isText(code) ? code : undefined, summary: firstLineOf(summary) }
     : undefined;
 }
 

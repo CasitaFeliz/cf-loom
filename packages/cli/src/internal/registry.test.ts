@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
@@ -166,6 +166,13 @@ const limitsBySource = [
   ),
   ['before=2020-01-01', environmentSource[0], environmentSource[1], before] as const,
 ];
+
+/** What npm writes when it refuses to start with `--min-release-age` in this place, as npm 11.13.0 does beside a `before`. */
+function refusalToStart({ directory, env }: NpmPlace): string | undefined {
+  const args = ['config', 'get', 'before', '--min-release-age=-36500'];
+  const ran = spawnSync('npm', args, { cwd: directory, env, encoding: 'utf8' });
+  return ran.status === 0 ? undefined : ran.stderr.trim().replace(/\s+/g, ' ');
+}
 
 /** A member of an npm workspaces root, whose `.npmrc` is `rootConfig`, and the `.npmrc` of its own, if any. */
 function aWorkspaceMember(
@@ -1098,6 +1105,26 @@ describe.concurrent('baselineOf', () => {
     },
   );
 
+  test.for(npmrcSources)(
+    'a version just published is read under a before in the %s, unless npm refuses to start with it beside --min-release-age',
+    async ([, source], { lab }) => {
+      const registry = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+      const npm = aPlaceArranged(lab, source(loginTo(registry), before));
+
+      const read = await baselineOf(npm, {
+        packageName: ordersPackage,
+        declared: orders,
+        against: undefined,
+      });
+
+      const refusal = refusalToStart(npm);
+      const line = `npm pack ${ordersPackage}@1.0.0 failed: ${refusal}`;
+      expect(read.kind === 'failed' ? read.message : read.kind).toBe(
+        refusal === undefined ? 'read' : line,
+      );
+    },
+  );
+
   test('a version published by a registry whose clock is two days ahead is read', async ({
     lab,
   }) => {
@@ -1209,6 +1236,54 @@ describe.concurrent('baselineOf', () => {
     expect(failureIn(read)).toBe(
       `npm view ${ordersPackage} printed no JSON: npm is not itself today`,
     );
+  });
+
+  test.for([
+    ['as npm logs by default', ''],
+    ['with every log of npm on', 'loglevel=silly\n'],
+    ['with no log of npm on', 'loglevel=silent\n'],
+    ['with a setting npm does not know', 'no-such-setting=1\n'],
+  ] as const)(
+    'an npm error with no code fails with its summary, %s',
+    async ([, logging], { lab }) => {
+      const registry = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+      const projectConfig = `fetch-retry-maxtimeout=7\n${logging}`;
+      const npm = lab.aPlace({ userConfig: loginTo(registry), projectConfig });
+
+      const read = await baselineOf(npm, {
+        packageName: ordersPackage,
+        declared: orders,
+        against: undefined,
+      });
+
+      expect(failureIn(read)).toBe(
+        `npm view ${ordersPackage} failed: minTimeout is greater than maxTimeout`,
+      );
+    },
+  );
+
+  test.for([
+    [
+      'all it printed on stderr, on one line, without the credentials of a URL',
+      'printf "stopped\\ncause https://user:password@host/\\n" >&2',
+      'failed: stopped cause https://host/',
+    ],
+    ['its exit status when it printed nothing', 'true', 'failed: exit status 7'],
+    [
+      'the code of an error whose summary is blank',
+      `echo '{"error":{"code":"ECONNREFUSED","summary":""}}'`,
+      'failed (ECONNREFUSED: )',
+    ],
+  ] as const)('an npm that exits with an error fails with %s', async ([, body, said], { lab }) => {
+    const npm = lab.aPlace({ path: aStubNpm(lab, `${body}\nexit 7`) });
+
+    const read = await baselineOf(npm, {
+      packageName: ordersPackage,
+      declared: orders,
+      against: undefined,
+    });
+
+    expect(failureIn(read)).toBe(`npm view ${ordersPackage} ${said}`);
   });
 
   test('a tarball larger than 64 MiB fails', async ({ lab }) => {
