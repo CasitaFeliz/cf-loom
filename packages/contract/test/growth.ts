@@ -1,5 +1,4 @@
-const attempts = 3;
-const spans = 3;
+const attempts = 9;
 const spanMilliseconds = 200;
 
 /** The two sizes a shape is timed at. */
@@ -23,16 +22,14 @@ export type Order = (typeof orders)[keyof typeof orders];
 
 /**
  * The order of a shape's growth between `sizes.small` and `sizes.large`: the power of the size its
- * CPU time grows by, so about 1 for a linear shape and 2 for a quadratic one. The smallest of up to
- * three measurements, which stop at the first under `below`. A measurement is the fastest of three
- * interleaved spans of each size, and a span is one run of the shape on each of as many fresh
- * fixtures as fill 200 ms of the thread's CPU time, timed together and divided by their number. The
- * CPU time leaves out the time a run waits for a core, but not the time it waits for memory, which
- * `orders` holds. It advances by the tick of the scheduler, 1 to 10 ms, so a run shorter than a tick
- * reads as nothing or as a whole tick: runs that read under 200 ms together are no span, and the
- * next try is sized from what they read, at most twice as many. A slow span on either side would
- * skew a ratio; a measurement discards it, and only three slow spans of one side in one measurement
- * move it, while a shape of a higher order measures high every time.
+ * CPU time grows by, so about 1 for a linear shape and 2 for a quadratic one. The large size is
+ * measured against the small one as `smallestRatioOf` says, until a measurement is under `below`. A
+ * span is one run of the shape on each of as many fresh fixtures as fill 200 ms of the thread's CPU
+ * time, timed together and divided by their number. The CPU time leaves out the time a run waits
+ * for a core, but not the time it waits for memory, which `orders` holds. It advances by the tick
+ * of the scheduler, 1 to 10 ms, so a run shorter than a tick reads as nothing or as a whole tick:
+ * runs that read under 200 ms together are no span, and the next try is sized from what they read,
+ * at most twice as many.
  * A fresh fixture does two jobs: no run reads what an earlier one read, so no memo answers for the
  * code timed, and both sizes read about as much memory in a span. A fixture that costs more to build
  * than a run is built once per size and copied for each run. A span holds the fixtures of its 200 ms
@@ -63,10 +60,9 @@ export function orderOfGrowth(growth: number, sizes: Sizes): number {
 
 /**
  * How many times longer a run of `call` takes than a run of `reference`, in CPU time of the thread:
- * the smallest of up to three measurements, which stop at the first under `bound`, each taken as
- * `orderOf` takes it. A span is as many runs as fill 200 ms, so a run shorter than a tick still
- * measures. A slower host stretches the ratio far less than it stretches either run, so it holds
- * where an absolute bound does not.
+ * measured as `smallestRatioOf` says, until a measurement is under `bound`. A span is as many runs as
+ * fill 200 ms, so a run shorter than a tick still measures. A slower host stretches the ratio far
+ * less than it stretches either run, so it holds where an absolute bound does not.
  */
 export function cpuRatioOf(call: () => unknown, reference: () => unknown, bound: number): number {
   const callTimer = spanTimerOf((runs) => cpuMillisecondsOfRepeated(call, runs));
@@ -75,15 +71,27 @@ export function cpuRatioOf(call: () => unknown, reference: () => unknown, bound:
 }
 
 /**
- * The smallest of up to three measurements of how many times longer a run timed by `timer` takes
- * than one timed by `reference`, which stop at the first under `bound`. A measurement is the fastest
- * of three interleaved spans of each, so a cold or interrupted span on either side is discarded
- * before the early stop looks at the ratio.
+ * The smallest of up to nine measurements of how many times longer a run timed by `timer` takes than
+ * one timed by `reference`, which stop at the first under `bound`, so a measurement must not read
+ * low. V8 can optimize the code both run, or drop its optimized code, during a search, which
+ * changes the cost of a run about 6 times. So a measurement compares one span of `timer` with the
+ * faster of the spans of `reference` right before and right after it: when the speed changes once,
+ * in either direction, one of those two ran at least as fast as the span of `timer` did. A slow span
+ * of `timer` reads high, and the next measurement answers it. A slow span of `reference` is
+ * discarded for the other, so noise reads low only when both are slow and the span between is not.
  */
-function smallestRatioOf(timer: () => number, reference: () => number, bound: number): number {
+export function smallestRatioOf(
+  timer: () => number,
+  reference: () => number,
+  bound: number,
+): number {
   let smallest = Number.POSITIVE_INFINITY;
+  let before = reference();
   for (let attempt = 0; attempt < attempts && smallest >= bound; attempt++) {
-    smallest = Math.min(smallest, measuredRatio(timer, reference));
+    const between = timer();
+    const after = reference();
+    smallest = Math.min(smallest, between / Math.min(before, after));
+    before = after;
   }
   return smallest;
 }
@@ -102,16 +110,6 @@ function spanTimerOf(timed: (runs: number) => number): () => number {
     runs = span.runs;
     return span.cpuMillisecondsPerRun;
   };
-}
-
-function measuredRatio(timer: () => number, reference: () => number): number {
-  let fastest = Number.POSITIVE_INFINITY;
-  let fastestReference = Number.POSITIVE_INFINITY;
-  for (let span = 0; span < spans; span++) {
-    fastestReference = Math.min(fastestReference, reference());
-    fastest = Math.min(fastest, timer());
-  }
-  return fastest / fastestReference;
 }
 
 /**
