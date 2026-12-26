@@ -77,7 +77,7 @@ function link(target: string, path: string): void {
   symlinkSync(realpathSync(target), path, 'dir');
 }
 
-/** npm refuses to publish a package that is `private`, which the Definitions Package of the examples is. */
+/** `publish` refuses a Definitions Package that is `private`, as the one of the examples is. */
 function withoutPrivate(copy: string): void {
   const manifestPath = join(copy, 'package.json');
   const { private: _private, ...manifest } = JSON.parse(readFileSync(manifestPath, 'utf8'));

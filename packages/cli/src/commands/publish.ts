@@ -82,6 +82,8 @@ type Ready = {
 async function putExit(run: Run, { prepared, checked, derived, mode }: Ready): Promise<Exit> {
   const { put, left } = await publishedPackageOf(run, toPublishOf(prepared, derived, mode));
   switch (put.kind) {
+    case 'stopped':
+      return put.exit;
     case 'failed':
       return { status: 3, stdout: [], stderr: [put.message, ...left] };
     case 'published':

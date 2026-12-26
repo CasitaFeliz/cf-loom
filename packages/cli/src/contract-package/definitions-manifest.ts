@@ -3,11 +3,12 @@ import { isPackageName } from '../loading/index.ts';
 import { cfLoomOf, manifestFileOf, type Packaging } from './manifest.ts';
 import type { PackageFile } from './modules.ts';
 import { packagePaths } from './paths.ts';
+import { refusedFieldLinesOf } from './refused-fields.ts';
 
-/** A Definitions Package's package.json as published, or the line saying why it cannot be. */
+/** A Definitions Package's package.json as published, or the lines saying why it cannot be, one per problem. */
 export type DefinitionsManifest =
   | { readonly kind: 'manifest'; readonly file: PackageFile }
-  | { readonly kind: 'unpublishable'; readonly line: string };
+  | { readonly kind: 'unpublishable'; readonly lines: readonly string[] };
 
 /** The fields of a package.json whose dependencies npm installs with the package. */
 const installedFields = ['dependencies', 'optionalDependencies', 'peerDependencies'] as const;
@@ -31,8 +32,8 @@ type Listed = { readonly field: string; readonly name: string; readonly range: s
  * A Definitions Package's own package.json as published: its version, its peers with `zod` and
  * `@cf-loom/contract` set to the ranges the CLI declares, and `cfLoom`, `snapshot.json`
  * in its `files`, and neither `publishConfig.tag` nor `packageExtensions`, which only the project
- * itself reads; refused when it depends on a range that is no registry range cf-loom keeps, a
- * peer read after those two are set.
+ * itself reads; refused when npm would refuse to publish it as it is (`private`), or when it depends
+ * on a range that is no registry range cf-loom keeps, a peer read after those two are set.
  */
 export function definitionsManifestOf(
   source: Readonly<Record<string, unknown>>,
@@ -47,15 +48,23 @@ export function definitionsManifestOf(
     peerDependencies: peerRanges,
     cfLoom: cfLoomOf(published),
   };
+  const lines = [...refusedFieldLinesOf(manifest), ...uninstallableLinesOf(manifest)];
+  return lines.length > 0
+    ? { kind: 'unpublishable', lines }
+    : { kind: 'manifest', file: manifestFileOf(manifest) };
+}
+
+/** The line of the first dependency npm does not resolve from the registry, if there is one. */
+function uninstallableLinesOf(manifest: Readonly<Record<string, unknown>>): readonly string[] {
   const uninstallable = uninstallableDependencyOf(manifest);
-  if (uninstallable !== undefined) {
-    const { field, name: dependency, range } = uninstallable;
-    const lists = `package.json lists ${dependency} in ${field} as ${range}`;
-    return unpublishable(
-      `${lists}, no registry range cf-loom keeps (a version, range or tag, or an npm: alias of one under a lower-case package name)`,
-    );
+  if (uninstallable === undefined) {
+    return [];
   }
-  return { kind: 'manifest', file: manifestFileOf(manifest) };
+  const { field, name: dependency, range } = uninstallable;
+  const lists = `package.json lists ${dependency} in ${field} as ${range}`;
+  return [
+    `${lists}, no registry range cf-loom keeps (a version, range or tag, or an npm: alias of one under a lower-case package name)`,
+  ];
 }
 
 /**
@@ -74,10 +83,6 @@ export function publishedPeersOf(
     (entry): entry is [string, string] => typeof entry[1] === 'string',
   );
   return { ...Object.fromEntries(listedRanges), ...ranges };
-}
-
-function unpublishable(line: string): DefinitionsManifest {
-  return { kind: 'unpublishable', line };
 }
 
 /** The package.json without `packageExtensions`, which npm 12 honors only at the project's root and refuses to publish. */

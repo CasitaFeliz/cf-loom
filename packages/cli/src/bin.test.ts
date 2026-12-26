@@ -1,4 +1,4 @@
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   chmodSync,
@@ -6282,6 +6282,82 @@ describe.concurrent('cf-loom check, the version publish would take', () => {
   });
 });
 
+/** A package.json's text with the members of `base` and those written in `members`, which keeps what `JSON.stringify` does not write, as `-0` and an own `__proto__` key. */
+function manifestTextWith(base: Readonly<Record<string, unknown>>, members: string): string {
+  const text = JSON.stringify(base);
+  return members === '' ? text : `${text.slice(0, -1)},${members}}`;
+}
+
+/** `aBuiltDefinitions` named `name`, its package.json also holding `members`, written as JSON text. */
+function aDefinitionsPackageWriting(name: string, members: string): Files {
+  const files = aBuiltDefinitions({ name });
+  const manifest = JSON.parse(files['package.json']!);
+  return { ...files, 'package.json': manifestTextWith(manifest, members) };
+}
+
+/** Runs `publish --dry-run` on a built Definitions Package against an empty registry that is npm's default. */
+async function dryRunOfDefinitions(lab: Lab, name: string, members: string) {
+  const project = await aGeneratedProject(lab, aDefinitionsPackageWriting(name, members));
+  const registry = await lab.aRegistry({});
+  const env = lab.anNpmEnvironment({ userConfig: defaultLoginTo(registry) });
+  const ran = await cfLoomWith(project, env, 'publish', '--dry-run');
+  return { ran, registry, project };
+}
+
+/** How a dry run of a first version ends: refused with the lines given, or would publish when there are none. */
+function dryRunEndOf(registry: Registry, name: string, refused: readonly string[]) {
+  const checked = `${neverPublished(registry, name)}\n`;
+  const would = `Would publish ${name}@1.0.0 (first version): --dry-run stopped before npm publish`;
+  return refused.length === 0
+    ? { status: 0, stdout: `${checked}${would}\n`, stderr: '' }
+    : { status: 3, stdout: checked, stderr: `${refused.join('\n')}\n` };
+}
+
+type NpmError = { readonly code: string; readonly summary: string };
+
+/**
+ * Publishes with the npm on PATH, as `publish` puts the folder it stages, a folder holding only the
+ * package.json given; the error npm ended with, if it did.
+ */
+function npmPublishing(lab: Lab, manifest: string, userConfig: string) {
+  const folder = lab.aFolder();
+  writeFileSync(join(folder, 'package.json'), manifest);
+  const args = ['publish', folder, '--tag', 'latest', '--ignore-scripts', '--json'];
+  const options = { cwd: folder, env: lab.anNpmEnvironment({ userConfig }), encoding: 'utf8' };
+  return new Promise<NpmError | undefined>((resolve) => {
+    execFile('npm', args, { ...options, encoding: 'utf8' }, (error, stdout) => {
+      resolve(error === null ? undefined : JSON.parse(stdout).error);
+    });
+  });
+}
+
+/** The error the npm on PATH publishes a package of this name and these members with, to a registry of its own. */
+async function npmErrorOf(lab: Lab, name: string, members: string) {
+  const registry = await lab.aRegistry({});
+  const manifest = manifestTextWith({ name, version: '1.0.0' }, members);
+  return npmPublishing(lab, manifest, defaultLoginTo(registry));
+}
+
+const definitionsNames = ['@org/definitions', 'definitions'] as const;
+
+const privateLine =
+  'package.json marks the package private, which npm refuses to publish: remove its private field';
+
+/** Values of `private`, each as written in package.json, and whether npm reads it as true. */
+const privateRows = [
+  ['absent', '', false],
+  ['true', '"private":true', true],
+  ['false', '"private":false', false],
+  ['0', '"private":0', false],
+  ['-0', '"private":-0', false],
+  ['1', '"private":1', true],
+  ['an empty string', '"private":""', false],
+  ['the string false', '"private":"false"', true],
+  ['null', '"private":null', false],
+  ['an empty object', '"private":{}', true],
+  ['an empty array', '"private":[]', true],
+] as const;
+
 describe.concurrent('cf-loom publish', () => {
   test('publish fails when contract.snapshot.json is out of date, before it reads the registry', async ({
     lab,
@@ -8145,19 +8221,69 @@ describe.concurrent('cf-loom publish', () => {
     expect(putsOf(registry)).toHaveLength(1);
   });
 
-  test('npm refusing the publish is a tooling error with the first line of its summary after the lines of the Check, and nothing is put or left behind', async ({
+  test('npm refusing the publish is a tooling error with the first line of its summary after the lines of the Check, and dry-run did not see it', async ({
+    lab,
+  }) => {
+    const manifest = JSON.stringify({ name: 'orders-service', type: 'module' });
+    const project = await aGeneratedProject(lab, { ...aRoot(), 'package.json': manifest });
+    const registry = await lab.aRegistry({});
+    const userConfig = `${defaultLoginTo(registry)}access=restricted\n`;
+    const env = lab.anNpmEnvironment({ userConfig });
+
+    const dry = await cfLoomWith(project, env, 'publish', '--dry-run');
+    const ran = await cfLoomWith(project, env, 'publish');
+
+    const name = 'contract-orders-service';
+    const refused = `npm publish ${name}@1.0.0 failed (EUNSCOPED: Can't restrict access to unscoped packages.)`;
+    const checked = `${neverPublished(registry, name)}\n`;
+    expect(dry).toEqual(dryRunEndOf(registry, name, []));
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${refused}\n` });
+    expect(putRequestsOf(registry)).toEqual([]);
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test.for(
+    privateRows.flatMap(([label, members, refused]) =>
+      definitionsNames.map((name) => [label, name, members, refused] as const),
+    ),
+  )(
+    'a Definitions Package whose private is %s (%s) fails publish --dry-run before staging exactly when npm refuses to publish it',
+    async ([, name, members, refused], { lab }) => {
+      const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
+      const npmError = await npmErrorOf(lab, name, members);
+
+      expect(ran).toEqual(dryRunEndOf(registry, name, refused ? [privateLine] : []));
+      expect(npmError?.code).toBe(refused ? 'EPRIVATE' : undefined);
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('publish of a private Definitions Package exits 3 before staging: npm publish is not run and nothing is put or left behind', async ({
     lab,
   }) => {
     const project = await aGeneratedProject(lab, aBuiltDefinitions({ private: true }));
 
-    const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+    const { ran, registry, recording } = await publishedRecording(lab, project);
 
-    const refused =
-      'npm publish @org/definitions@1.0.0 failed (EPRIVATE: This package has been marked as private)';
     const checked = `${neverPublished(registry, '@org/definitions')}\n`;
-    expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${refused}\n` });
+    expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${privateLine}\n` });
+    expect(recording.calls().filter(({ args }) => args[0] === 'publish')).toEqual([]);
     expect(putRequestsOf(registry)).toEqual([]);
     expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test('a Service whose own package.json is private publishes its Contract Package', async ({
+    lab,
+  }) => {
+    const manifest = JSON.stringify({ name: '@org/orders-service', type: 'module', private: true });
+    const project = await aGeneratedProject(lab, { ...aRoot(), 'package.json': manifest });
+
+    const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+    expect(ran).toMatchObject({ status: 0, stderr: '' });
+    expect(putsOf(registry)).toHaveLength(1);
+    expect(JSON.parse(publishedFilesOf(registry)['package.json']!)).not.toHaveProperty('private');
   });
 
   test('a project without typescript is a tooling error, and nothing is put or left behind', async ({
