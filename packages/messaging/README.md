@@ -237,6 +237,7 @@ import { jetstream } from '@cf-loom/messaging/jetstream';
 const broker = jetstream({
   connect: async () => {
     const connection = await connect({ servers: process.env.NATS_URL });
+    // Also resolves after close(), which is no loss.
     connection.closed().then((error) => logger.error('the NATS connection closed', { cause: error }));
     return connection;
   },
