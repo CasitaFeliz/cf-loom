@@ -24,7 +24,7 @@ import { aPublishedSnapshot, orders, ordersPackage } from '../../test/published-
 import { aVersion, type ServedVersion } from '../../test/served-version.ts';
 import { aStubNpm, developersNpm } from '../../test/stub-npm.ts';
 import { aTarball, block, integrityOf, type Overwrite, octal, tarOf } from '../../test/tarball.ts';
-import { baselineOf, type ReadBaseline } from './index.ts';
+import { baselineOf, type NpmPlace, type ReadBaseline } from './index.ts';
 
 const mebibyte = 1024 * 1024;
 
@@ -82,31 +82,89 @@ type Arranged = {
   readonly env: readonly (readonly [string, string])[];
 };
 
-/** Each source of `workspaces=true` npm reads, as the arrangement of a place that has it. */
-const workspacesSettings: readonly (readonly [string, (login: string) => Arranged])[] = [
+/** A setting of npm's and its value. */
+type Setting = readonly [string, string];
+
+function npmrcOf(settings: readonly Setting[]): string {
+  return settings.map(([name, value]) => `${name}=${value}\n`).join('');
+}
+
+type SettingSource = (login: string, settings: readonly Setting[]) => Arranged;
+
+/** Each `.npmrc` npm reads, as the arrangement of a place that has the settings given in it. */
+const npmrcSources: readonly (readonly [string, SettingSource])[] = [
   [
     'project .npmrc',
-    (login) => ({ options: { projectConfig: 'workspaces=true\n', userConfig: login }, env: [] }),
-  ],
-  [
-    'project .npmrc with include-workspace-root',
-    (login) => ({
-      options: {
-        projectConfig: 'workspaces=true\ninclude-workspace-root=true\n',
-        userConfig: login,
-      },
+    (login, settings) => ({
+      options: { projectConfig: npmrcOf(settings), userConfig: login },
       env: [],
     }),
   ],
-  ['user config', (login) => ({ options: { userConfig: `${login}workspaces=true\n` }, env: [] })],
+  [
+    'user config',
+    (login, settings) => ({ options: { userConfig: login + npmrcOf(settings) }, env: [] }),
+  ],
   [
     'global config',
-    (login) => ({ options: { userConfig: login, globalConfig: 'workspaces=true\n' }, env: [] }),
+    (login, settings) => ({
+      options: { userConfig: login, globalConfig: npmrcOf(settings) },
+      env: [],
+    }),
   ],
+];
+
+const environmentSource: readonly [string, SettingSource] = [
+  'environment',
+  (login, settings) => ({
+    options: { userConfig: login },
+    env: settings.map(([name, value]) => [`npm_config_${name.replaceAll('-', '_')}`, value]),
+  }),
+];
+
+const settingSources = [...npmrcSources, environmentSource];
+
+/** Each source of `workspaces=true` npm reads, and the settings it holds there. */
+const workspacesSettings: readonly (readonly [string, SettingSource, readonly Setting[]])[] = [
+  ...settingSources.map(([name, source]) => [name, source, [['workspaces', 'true']]] as const),
   [
-    'environment',
-    (login) => ({ options: { userConfig: login }, env: [['npm_config_workspaces', 'true']] }),
+    'project .npmrc with include-workspace-root',
+    npmrcSources[0]![1],
+    [
+      ['workspaces', 'true'],
+      ['include-workspace-root', 'true'],
+    ],
   ],
+];
+
+function aPlaceArranged(lab: Lab, { options, env }: Arranged): NpmPlace {
+  const place = lab.aPlace(options);
+  return { ...place, env: { ...place.env, ...Object.fromEntries(env) } };
+}
+
+/** The `allow-` settings of the npm on PATH whose default is `all` or `none`, from the settings it lists. */
+function allowSettings(): readonly string[] {
+  const listed = execFileSync('npm', ['config', 'ls', '--long', '--json'], { encoding: 'utf8' });
+  const defaults = Object.entries(JSON.parse(listed));
+  return defaults
+    .filter(([name, value]) => name.startsWith('allow-') && (value === 'all' || value === 'none'))
+    .map(([name]) => name);
+}
+
+/** npm's settings that say what may be installed, at values that let in no version just published. */
+const allowNames = allowSettings();
+const allowNothing = allowNames.map((name) => [name, 'none'] as const);
+const allowRoot = allowNames.map((name) => [name, 'root'] as const);
+const before = [['before', '2020-01-01']] as const;
+const installLimits: readonly (readonly [string, readonly Setting[]])[] = [
+  ['every allow- setting at none', allowNothing],
+  ['every allow- setting at root', allowRoot],
+  ['min-release-age=7', [['min-release-age', '7']]],
+];
+const limitsBySource = [
+  ...installLimits.flatMap(([limit, settings]) =>
+    settingSources.map(([name, source]) => [limit, name, source, settings] as const),
+  ),
+  ['before=2020-01-01', environmentSource[0], environmentSource[1], before] as const,
 ];
 
 /** A member of an npm workspaces root, whose `.npmrc` is `rootConfig`, and the `.npmrc` of its own, if any. */
@@ -494,11 +552,9 @@ describe.concurrent('baselineOf', () => {
 
   test.for(workspacesSettings)(
     'with workspaces=true in the %s, a package the registry does not know has no Baseline once npm reports a user there',
-    async ([, arranged], { lab }) => {
+    async ([, source, settings], { lab }) => {
       const registry = await lab.aRegistry();
-      const { options, env } = arranged(loginTo(registry));
-      const place = lab.aPlace(options);
-      const npm = { ...place, env: { ...place.env, ...Object.fromEntries(env) } };
+      const npm = aPlaceArranged(lab, source(loginTo(registry), settings));
 
       const read = await baselineOf(npm, {
         packageName: ordersPackage,
@@ -1024,6 +1080,23 @@ describe.concurrent('baselineOf', () => {
     );
     expect(tarballsRequested(packed)).toEqual([tarballPathOf(ordersPackage, '1.0.0')]);
   });
+
+  test.for(limitsBySource)(
+    'a version just published is read under %s in the %s',
+    async ([, , source, settings], { lab }) => {
+      expect(allowNames).toContain('allow-git');
+      const registry = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+      const npm = aPlaceArranged(lab, source(loginTo(registry), settings));
+
+      const read = await baselineOf(npm, {
+        packageName: ordersPackage,
+        declared: orders,
+        against: undefined,
+      });
+
+      expect(baselineIn(read).snapshot.version).toBe('1.0.0');
+    },
+  );
 
   test('a version published by a registry whose clock is two days ahead is read', async ({
     lab,
