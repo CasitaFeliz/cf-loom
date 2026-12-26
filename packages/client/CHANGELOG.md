@@ -1,5 +1,22 @@
 # @cf-loom/client
 
+## 1.0.0-rc.5
+
+### Major Changes
+
+- 3ea08d1: Every package declares in `engines.node` a caret at each Node release it is tested on, `^24.16.0 || ^26.15.0`, instead of `>=24`: npm warns when another Node installs it and refuses under `engine-strict`. CI runs every test on each of the two releases, and the README promises TypeScript `~7.0.2`, the release cf-loom is built and tested with, instead of any TypeScript 7.
+
+### Patch Changes
+
+- 9793957: The READMEs correct what they said wrong and say what was missing. A second `consume` rejects, and a Direct call answers `Expected no value` only for a Qualifier, an admitted Context or a body its declaration has none of. The messaging README says how a Service, one that only publishes included, notices that its NATS connection closed for good, and that retrying a `publish` or `send` does not help then; the server README names the `kind` of a `ServedFault` and shows an `onServiceFault`; the client README says which JavaScript it is published as and that no range of browsers is promised. What a Stub imports is in the CLI README, and rules another document holds are links to it.
+- f865b8b: The README promises TypeScript `~7.1.2`, the release cf-loom is now built and tested with, in place of `~7.0.2`. The types the packages publish are the same as before. On 7.1, a package that emits declarations and links a Contract Package or a Definitions Package, as in a pnpm workspace, must install `zod` and `@cf-loom/contract` as the README says: one listed only in `devDependencies` can be TS2883.
+- Updated dependencies [607b38a]
+- Updated dependencies [f3617f6]
+- Updated dependencies [9793957]
+- Updated dependencies [3ea08d1]
+- Updated dependencies [f865b8b]
+  - @cf-loom/contract@1.0.0-rc.5
+
 ## 1.0.0-rc.4
 
 ### Patch Changes
