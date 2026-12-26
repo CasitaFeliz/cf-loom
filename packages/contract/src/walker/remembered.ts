@@ -63,8 +63,16 @@ export function startRemembered(): Remembered {
 function remember(state: State, entered: Entered, answer: Walked): void {
   entered.answer = answer;
   if (!hasOwnId(entered.schema)) {
-    state.frames.at(-1)?.set(entered.schema, entered);
+    frameOf(state).set(entered.schema, entered);
   }
+}
+
+function frameOf({ frames }: State): Map<core.$ZodType, Entered> {
+  const frame = frames.at(-1);
+  if (frame === undefined) {
+    throw new Error('A walk has left more anchors than it entered: a bug.');
+  }
+  return frame;
 }
 
 function answeredOf(state: State, schema: core.$ZodType): Answered | undefined {

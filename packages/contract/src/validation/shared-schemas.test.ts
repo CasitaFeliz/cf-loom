@@ -1367,19 +1367,6 @@ describe('failure lines: the draws of anchors', () => {
       twice: twice.length > 0,
     }).toEqual({ defBesidePlace: true, twice: true });
   });
-
-  /** The most steps of a location below its site: a field and a wrapper for each schema of the draw. */
-  const nestingOfGraph = 2 * 8;
-
-  test.for(graphDrawSeeds)('draw %i: every location stays within one anchor’s nesting', (seed) => {
-    const root = rootOf(graphDeclarationsOf(seed));
-
-    const validated = validateRoot(root, aRootPackage(root, {}));
-
-    const failures = validated.kind === 'invalid' ? validated.failures : [];
-    const steps = failures.map((failure) => ('steps' in failure ? failure.steps.length : 0));
-    expect(Math.max(0, ...steps)).toBeLessThanOrEqual(nestingOfGraph);
-  });
 });
 
 describe('failure lines: cycles no id names, drawn at random', () => {

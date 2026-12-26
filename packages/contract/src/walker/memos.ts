@@ -12,7 +12,7 @@ import {
 } from './walked.ts';
 
 /**
- * Where the walk's records stood when a schema was entered: what is above it and unclaimed when
+ * Where its anchor's records stood when a schema was entered: what is above it and unclaimed when
  * the schema closes was raised or reached inside it.
  */
 export type Start = { readonly raised: number; readonly reaches: number };
@@ -35,9 +35,8 @@ export type Memos = {
   readonly placed: (tree: FailureTree) => void;
   readonly start: () => Start;
   /**
-   * The walk of a schema remembered or with an id closed: a remembered one with no id claims what
-   * was raised and reached during it that no schema inside it claimed, and one with an id leaves it
-   * where it is.
+   * The walk of a remembered schema with no id closed: it claims what was raised and reached during
+   * it that no schema inside it claimed.
    */
   readonly close: (closed: ReachedSchema, start: Start) => void;
   /** Opens the records of an anchor: the schemas remembered outside it claim nothing inside. */
@@ -52,38 +51,32 @@ type Frame = {
   readonly memoBySchema: Map<core.$ZodType, Memo>;
   /** The reaches of a schema whose walk has not closed yet, which its memo takes when it does. */
   readonly earlyReaches: Map<core.$ZodType, Reach[]>;
+  /** The refusals and compositions no remembered schema has claimed yet, the latest on top. */
+  readonly raised: NotAllowed[];
+  /** The reaches no remembered schema has claimed yet, the latest on top. */
+  readonly reaches: Reach[];
 };
 
 type State = {
   /** The records of each anchor being walked, the innermost last. */
   readonly frames: Frame[];
   readonly memoOf: Map<NotAllowed, Memo>;
-  /** The refusals and compositions no remembered schema has claimed yet, the latest on top. */
-  readonly raised: NotAllowed[];
   readonly logged: Set<NotAllowed | FailureTree>;
-  /** The reaches no remembered schema has claimed yet, the latest on top. */
-  readonly reaches: Reach[];
 };
 
 /** The records of one walk. */
 export function startMemos(): Memos {
-  const state: State = {
-    frames: [aFrame()],
-    memoOf: new Map(),
-    raised: [],
-    logged: new Set(),
-    reaches: [],
-  };
+  const state: State = { frames: [aFrame()], memoOf: new Map(), logged: new Set() };
   return {
     reached: (schema, at) => reached(state, schema, at),
     raised: (tree) => logRaised(state, tree),
     built: ({ refusal }) => {
-      state.raised.push(refusal);
+      frameOf(state).raised.push(refusal);
     },
     placed: (tree) => {
       refusalsIn(tree, state.logged);
     },
-    start: () => ({ raised: state.raised.length, reaches: state.reaches.length }),
+    start: () => startOf(frameOf(state)),
     close: (closed, start) => close(state, closed, start),
     enterAnchor: () => {
       state.frames.push(aFrame());
@@ -96,7 +89,11 @@ export function startMemos(): Memos {
 }
 
 function aFrame(): Frame {
-  return { memoBySchema: new Map(), earlyReaches: new Map() };
+  return { memoBySchema: new Map(), earlyReaches: new Map(), raised: [], reaches: [] };
+}
+
+function startOf({ raised, reaches }: Frame): Start {
+  return { raised: raised.length, reaches: reaches.length };
 }
 
 function frameOf({ frames }: State): Frame {
@@ -116,7 +113,7 @@ function reached(state: State, schema: core.$ZodType, at: Reached): void {
   const reach: Reach = { at, within: undefined };
   const reaches = frame.memoBySchema.get(schema)?.reaches ?? earlyReachesOf(frame, schema);
   reaches.push(reach);
-  state.reaches.push(reach);
+  frame.reaches.push(reach);
 }
 
 function earlyReachesOf({ earlyReaches }: Frame, schema: core.$ZodType): Reach[] {
@@ -126,8 +123,9 @@ function earlyReachesOf({ earlyReaches }: Frame, schema: core.$ZodType): Reach[]
 }
 
 function logRaised(state: State, tree: FailureTree): void {
+  const { raised } = frameOf(state);
   for (const refusal of refusalsIn(tree, state.logged)) {
-    state.raised.push(refusal);
+    raised.push(refusal);
   }
 }
 
@@ -137,11 +135,9 @@ function logRaised(state: State, tree: FailureTree): void {
  * is one reach of it, for the schema around it.
  */
 function close(state: State, closed: ReachedSchema, start: Start): void {
-  const raised = state.raised.splice(start.raised);
-  const reaches = state.reaches.splice(start.reaches);
-  if (hasOwnId(closed.schema)) {
-    return;
-  }
+  const frame = frameOf(state);
+  const raised = frame.raised.splice(start.raised);
+  const reaches = frame.reaches.splice(start.reaches);
   claim(state, closed, { raised, reaches });
   reached(state, closed.schema, closed.at);
 }

@@ -5,7 +5,7 @@ import type { Origin } from './nodes.ts';
 import type { Reached } from './walked.ts';
 
 /** A schema with its own id, reached at a place, as `walkSchema` records each reach. */
-export type IdReach = { readonly schema: core.$ZodType; readonly id: string; readonly at: Reached };
+export type IdReach = { readonly schema: core.$ZodType; readonly at: Reached };
 
 /** How the lines placed at one schema's `defs.<id>` name the file and the package around it. */
 export type DefStanding = {

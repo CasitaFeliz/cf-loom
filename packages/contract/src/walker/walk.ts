@@ -4,7 +4,7 @@ import { isSchema } from './def-types.ts';
 import { walkedBy } from './drive.ts';
 import { walkField } from './fields.ts';
 import type { Place } from './location.ts';
-import { annotatedBy, withExamplesParsed, writtenIdOf } from './metadata.ts';
+import { annotatedBy, hasOwnId, withExamplesParsed, writtenIdOf } from './metadata.ts';
 import type { NotAllowed, Origin, SchemaNode } from './nodes.ts';
 import { notAllowed, refused } from './not-allowed.ts';
 import { compositionOf } from './open-compositions.ts';
@@ -135,7 +135,10 @@ function* walkSchema(schema: unknown, under: Under, state: WalkState): Walking {
   }
   const own = state.originOf(schema);
   const at = withOrigin(schema, under, own);
-  const inside = placeInside({ schema, at, own }, state);
+  const inside = placeInside(schema, at, own);
+  if (hasOwnId(schema)) {
+    state.idReaches.push({ schema, at });
+  }
   if (!state.met.has(schema)) {
     state.met.set(schema, inside);
   }
@@ -152,23 +155,15 @@ function* walkSchema(schema: unknown, under: Under, state: WalkState): Walking {
   });
 }
 
-/** A schema where it is reached, with its own origin. */
-type OwnReach = {
-  readonly schema: core.$ZodType;
-  readonly at: Reached;
-  readonly own: Origin | undefined;
-};
-
 /**
- * Where what a schema holds is placed: at its `defs.<id>` for a schema with an id, whose reach is
- * recorded for its standing, else where it is reached. Its origin there is its own only.
+ * Where what a schema holds is placed: at its `defs.<id>` for a schema with an id, else where it is
+ * reached. Its origin there is its own only.
  */
-function placeInside({ schema, at, own }: OwnReach, state: WalkState): Reached {
+function placeInside(schema: core.$ZodType, at: Reached, own: Origin | undefined): Reached {
   const id = writtenIdOf(schema);
   if (id === undefined) {
     return at;
   }
-  state.idReaches.push({ schema, id, at });
   const { declaration } = at;
   const site = { kind: 'def', name: id } as const;
   return { site, declaration, steps: undefined, schema, origin: own, anchor: schema };

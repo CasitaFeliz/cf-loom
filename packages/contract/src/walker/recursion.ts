@@ -77,10 +77,12 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   }
   const isTooDeep = writtenDepthOf(state.ancestors, entering.schema) > writtenNestingLimit;
   const entered = enter(state, entering);
+  const isAnchor = hasOwnId(entering.schema);
+  if (isAnchor) {
+    enterAnchor(state);
+  }
   const start = state.memos.start();
-  const node = isTooDeep
-    ? notAllowed(entering.inside, refused.writtenTooDeep)
-    : yield* asAnchor(state, entering, walk);
+  const node = isTooDeep ? notAllowed(entering.inside, refused.writtenTooDeep) : yield* walk();
   state.ancestors.pop();
   reachBack(state, entered.low);
   entered.isOnCycle ||= entered.isReached || entered.low < entered.index;
@@ -90,21 +92,12 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   if (result.kind === 'not-allowed') {
     state.memos.raised(result.tree);
   }
-  if (isRemembered(state, entered.schema)) {
+  if (isAnchor) {
+    leaveAnchor(state);
+  } else if (isRemembered(state, entered.schema)) {
     state.memos.close(entered, start);
   }
   return closeGroup(state, entered, result);
-}
-
-/** A schema with an id is an anchor, so what its walk remembers answers nothing outside it. */
-function* asAnchor(state: State, { schema }: Entering, walk: () => Walking): Walking {
-  if (!hasOwnId(schema)) {
-    return yield* walk();
-  }
-  enterAnchor(state);
-  const node = yield* walk();
-  leaveAnchor(state);
-  return node;
 }
 
 /** A schema entered on the path and in an open group, on a cycle if any earlier walk of it judged so. */
