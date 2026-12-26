@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { orderOf, orders, type Sizes } from '../../test/growth.ts';
 import { walkSchemas } from '../internal/index.ts';
 
-const sizes: Sizes = { small: 1000, large: 8000 };
+/** zod reads a clone's metadata through every clone before it, on the call stack, which 7,000 can exhaust. */
+const sizes: Sizes = { small: 500, large: 4000 };
 
 /** An object of `size` fields described `size` times, each time a clone of the one before. */
 function describedObject(size: number): z.ZodType {
