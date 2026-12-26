@@ -25,7 +25,6 @@ import {
   type Walking,
   walked,
 } from './walked.ts';
-import { writtenDepthOf } from './written-depth.ts';
 
 /**
  * The cycles of one walk: a schema with an id lies on a cycle, and every such schema in a
@@ -75,14 +74,16 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   if (known !== undefined) {
     return known;
   }
-  const isTooDeep = writtenDepthOf(state.ancestors, entering.schema) > writtenNestingLimit;
   const entered = enter(state, entering);
   const isAnchor = hasOwnId(entering.schema);
   if (isAnchor) {
     enterAnchor(state);
   }
   const start = state.memos.start();
-  const node = isTooDeep ? notAllowed(entering.inside, refused.writtenTooDeep) : yield* walk();
+  const node =
+    entered.writtenDepth > writtenNestingLimit
+      ? notAllowed(entering.inside, refused.writtenTooDeep)
+      : yield* walk();
   state.ancestors.pop();
   reachBack(state, entered.low);
   entered.isOnCycle ||= entered.isReached || entered.low < entered.index;
@@ -108,6 +109,7 @@ function enter(state: State, entering: Entering): Entered {
     ...entering,
     index,
     low: index,
+    writtenDepth: hasOwnId(entering.schema) ? 1 : (state.ancestors.at(-1)?.writtenDepth ?? 0) + 1,
     isReached: false,
     isOpen: true,
     isOnCycle,

@@ -16,6 +16,11 @@ export type Entering = ReachedSchema & {
  */
 export type Entered = Entering & {
   readonly index: number;
+  /**
+   * How deep it sits as the author wrote it: 1 for a root or a schema with its own id, which starts
+   * a count of its own as its def is a node of its own, else one more than the schema above it.
+   */
+  readonly writtenDepth: number;
   /** Its index in `ancestors` while it is on the walk's path. */
   readonly depth: number;
   /** The same schema's deepest entry on the path when this one was entered, if the schema was on it. */
