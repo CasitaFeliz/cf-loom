@@ -47,7 +47,7 @@ export function defaultLoginTo(registry: Address): string {
   return `registry=${registry.url}/\n//${registry.host}/:_authToken=${token}\n`;
 }
 
-/** The `npm_config_*` variables of an npm whose user config, global config and cache sit in `folder`, the configs written there, a global config whose default registry is `noRegistry` among them, and nothing else of any developer's. */
+/** The `npm_config_*` variables of an npm whose configs and cache sit in `folder`, with nothing of any developer's. Its global config falls back on `noRegistry`, below every config the options give. */
 export function npmSettingsIn(
   folder: string,
   options: EnvironmentOptions,

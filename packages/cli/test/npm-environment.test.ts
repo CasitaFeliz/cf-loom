@@ -8,7 +8,7 @@ import { type Lab, test } from './npm-lab.ts';
 
 const run = promisify(execFile);
 
-/** One name per way a config can name a registry for it, and one no config ever names. */
+/** One name per way a config can name a registry for it, and one whose scope no config names. */
 const packageNames = ['constructor', '@org/definitions', '@acme/x', '@other/x'];
 
 const otherConfigs = ['none', 'login', 'default login'] as const;
@@ -71,8 +71,8 @@ function textOf(config: Config, registry: Address): string {
 function optionsOf(configs: Configs, registry: Address): PlaceOptions {
   const { userConfig, globalConfig, projectConfig } = configs;
   return {
-    userConfig: textOf(userConfig, registry),
-    globalConfig: textOf(globalConfig, registry),
+    ...(userConfig !== 'none' && { userConfig: textOf(userConfig, registry) }),
+    ...(globalConfig !== 'none' && { globalConfig: textOf(globalConfig, registry) }),
     ...(projectConfig !== 'none' && { projectConfig: textOf(projectConfig, registry) }),
   };
 }
