@@ -189,6 +189,23 @@ describe('failure lines: a chain of defs, at size', () => {
     expect(order).toBeLessThan(orders.linear);
   });
 
+  test('refused ids on no cycle, each holding the one before and a date and each a field of the body, are two lines each', () => {
+    const rootOf = (size: number) => {
+      const links: z.ZodType[] = [z.object({ at: z.date() }).meta({ id: `n-${numbered(0)}` })];
+      for (let index = 1; index < size; index++) {
+        const held = { p: last(links), at: z.date() };
+        links.push(z.object(held).meta({ id: `n-${numbered(index)}` }));
+      }
+      return serviceOf([Object.fromEntries(links.map((link, at) => [`f${numbered(at)}`, link]))]);
+    };
+
+    const { order, small, large } = grownOf(rootOf, smallSizes);
+
+    expect([small.length, large.length]).toEqual([2 * smallSizes.small, 2 * smallSizes.large]);
+    expect(longest(large)).toBe(longest(small));
+    expect(order).toBeLessThan(orders.linear);
+  });
+
   test('schemas with one taken id, each holding the one before, are one line', () => {
     const rootOf = (size: number) => {
       let before: z.ZodType = aDef('same', {});

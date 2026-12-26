@@ -1,9 +1,11 @@
 import type { NotAllowed } from './nodes.ts';
 import { type Failed, failed, type Outline, type Reached } from './walked.ts';
-import { writtenNestingLimit } from './written-depth.ts';
 
 /** A construct as the Not allowed list writes it, and what the documents name instead. */
 export type Refused = { readonly construct: string; readonly instead?: string };
+
+/** The most schemas a path may enter below its root, as the author wrote them, the root the first. */
+export const writtenNestingLimit = 256;
 
 const nullableInstead = '.nullable()';
 const dynamicKeysInstead = 'z.record()';

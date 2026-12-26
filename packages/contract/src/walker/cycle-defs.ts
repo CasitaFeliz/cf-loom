@@ -1,5 +1,5 @@
 import { byCodePoint } from './canonical-json.ts';
-import { idRefusalOf, writtenIdOf } from './metadata.ts';
+import { hasOwnId, idRefusalOf, writtenIdOf } from './metadata.ts';
 import { nodelessCyclesOf } from './nodeless-cycles.ts';
 import { type RefNode, refNameOf, type SchemaNode } from './nodes.ts';
 import {
@@ -25,17 +25,18 @@ import {
 } from './walked.ts';
 
 /**
- * An id names a cycle, so on a schema that lies on none it is refused, unless the walk refused a
- * schema inside for its depth and did not see all it reaches. Off a cycle, the failure does not
- * depend on where the schema is met, so it answers every later use.
+ * An id names a cycle, so on a schema that lies on none one the walk accepts is refused, unless the
+ * walk refused a schema inside for its depth and did not see all it reaches. Off a cycle, what a
+ * schema with an id holds does not depend on where it is met, so its answer serves every later use.
  */
 export function offCycle(state: State, entered: Entered, node: Walked): Walked {
-  if (entered.id === undefined) {
+  if (!hasOwnId(entered.schema)) {
     return node;
   }
-  const failure = isWalkedInPart(state, node)
-    ? node
-    : refusedBeside(notAllowed(entered.inside, refusedAcyclicId(entered.id)), node);
+  const failure =
+    entered.id === undefined || isWalkedInPart(state, node)
+      ? node
+      : refusedBeside(notAllowed(entered.inside, refusedAcyclicId(entered.id)), node);
   state.remembered.remember(entered, failure);
   return failure;
 }

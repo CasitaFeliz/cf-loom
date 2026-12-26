@@ -70,7 +70,8 @@ type WalkState = {
  * across it; every construct that is not allowed is reported where it was written, and a cycle's
  * failure comes back at each place the cycle is met. What a schema with an id holds is placed at
  * its `defs.<id>`, and it is walked once. Each anchor, a declaration or a schema with an id, walks
- * a cycle no id names afresh, so what it reports does not depend on the other declarations.
+ * a cycle no id names afresh, so the `not allowed` lines of such a cycle do not depend on the order
+ * of the declarations.
  */
 export function walkSchemas(located: readonly LocatedSchema[], originOf: OriginOf): WalkedSchemas {
   const {

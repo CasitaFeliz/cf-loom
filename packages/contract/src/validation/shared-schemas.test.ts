@@ -648,6 +648,42 @@ describe('failure lines: what a schema with an id refuses of itself', () => {
     ]);
   });
 
+  const dated = () => ({ at: z.date() });
+
+  test.for([
+    ['a refused id on a cycle', '2-tree', () => looped('2-tree', dated())],
+    ['a refused id on no cycle', '2-x', () => z.object(dated()).meta({ id: '2-x' })],
+    [
+      'an id beside a title on a cycle',
+      'tree',
+      () => looped('tree', dated()).meta({ id: 'tree', title: 'Tree' }),
+    ],
+    [
+      'an id beside a title on no cycle',
+      'tree',
+      () => z.object(dated()).meta({ id: 'tree', title: 'Tree' }),
+    ],
+  ] as const)(
+    '%s starts a count of its own, so reached deep it has the lines it has reached directly, in either order',
+    ([, id, make]) => {
+      const held = make();
+      let below = held;
+      for (let depth = 0; depth < 254; depth++) {
+        below = z.array(below);
+      }
+      const direct = anEndpoint('alpha', 'GET /a', { t: held });
+      const deep = anEndpoint('zed', 'GET /z', { t: below });
+
+      const alone = linesOf(serviceWith([direct]));
+      const directFirst = linesOf(serviceWith([direct, deep]));
+      const deepFirst = linesOf(serviceWith([deep, direct]));
+
+      expect(alone).toContain(`defs.${id} at ${date}`);
+      expect([...directFirst].sort()).toEqual([...alone].sort());
+      expect([...deepFirst].sort()).toEqual([...alone].sort());
+    },
+  );
+
   test('an id on a field’s .optional() is told at its field’s place', () => {
     const field = z.string().optional().meta({ id: 'note' });
 

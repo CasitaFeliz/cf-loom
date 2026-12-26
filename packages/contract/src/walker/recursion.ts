@@ -2,7 +2,13 @@ import { defsOf, judgedDefsOf, offCycle, refuseNodelessCycles, writeDef } from '
 import { startMemos } from './memos.ts';
 import { droppedIdOf, hasOwnId, writtenIdOf } from './metadata.ts';
 import type { NotAllowed, SchemaNode } from './nodes.ts';
-import { notAllowed, type Refused, refused, refusedDroppedId } from './not-allowed.ts';
+import {
+  notAllowed,
+  type Refused,
+  refused,
+  refusedDroppedId,
+  writtenNestingLimit,
+} from './not-allowed.ts';
 import {
   deepestEntryOf,
   type Entered,
@@ -19,13 +25,14 @@ import {
   type Walking,
   walked,
 } from './walked.ts';
-import { writtenDepthOf, writtenNestingLimit } from './written-depth.ts';
+import { writtenDepthOf } from './written-depth.ts';
 
 /**
  * The cycles of one walk: a schema with an id lies on a cycle, and every such schema in a
  * strongly connected group of schemas is written once under `defs` and is a `ref` wherever it
- * is used, whichever schema the walk enters the group at. A schema with an id the walk accepts is
- * walked once, and one entered more than 256 schemas below its root, as written, is refused there.
+ * is used, whichever schema the walk enters the group at. A schema with an id is walked once, and
+ * one entered more than 256 schemas below its root or the nearest schema with an id, as written,
+ * is refused there.
  */
 export type Recursion = {
   readonly within: (entering: Entering, walk: () => Walking) => Walking;
@@ -68,7 +75,7 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   if (known !== undefined) {
     return known;
   }
-  const isTooDeep = writtenDepthOf(state.ancestors, entering.id) > writtenNestingLimit;
+  const isTooDeep = writtenDepthOf(state.ancestors, entering.schema) > writtenNestingLimit;
   const entered = enter(state, entering);
   const start = state.memos.start();
   const node = isTooDeep
@@ -83,7 +90,7 @@ function* within(state: State, entering: Entering, walk: () => Walking): Walking
   if (result.kind === 'not-allowed') {
     state.memos.raised(result.tree);
   }
-  if (hasOwnId(entered.schema) || isRemembered(state, entered.schema)) {
+  if (isRemembered(state, entered.schema)) {
     state.memos.close(entered, start);
   }
   return closeGroup(state, entered, result);
