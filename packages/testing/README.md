@@ -17,7 +17,9 @@ export default handle(
     for (let attempt = 1; attempt <= 3; attempt += 1) {
       const outcome = await payments.getPayment({ params });
       if (outcome.kind === 'success') return success(settlePayment, { amount: outcome.body.amount });
-      if (outcome.kind !== 'fault' || outcome.committed !== 'no' || !outcome.retryable) break;
+      if (outcome.kind !== 'fault' || outcome.committed !== 'no' || !outcome.retryable) {
+        return fault({ committed: 'no', retryable: false });
+      }
     }
     return fault({ committed: 'no', retryable: true });
   },

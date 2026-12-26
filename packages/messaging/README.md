@@ -12,7 +12,7 @@ One `Messaging` is one connection, used in four steps. Each step says what it re
    - `src/main.ts` connects it with the organization's Broker adapter (see [Serving](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/server/README.md#serving) in the server README, which both example Services follow with the JetStream one), a local run passes `inProcess(limits)` instead (see [In process](#in-process)), a test calls `memory(contract)` (see [In memory](#in-memory)), and hands its `publisher` and `sender` to the Handlers as Resources, through `serve` and `consume` (see [Resources](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/handlers/README.md#resources) in the handlers README).
    - Each `messaging()` is its own connection: connecting again is calling it again.
    - The Service connects at startup so a Broker problem, a missing Stream or Durable consumer included (see [Applying the Broker plan](#applying-the-broker-plan)), fails there rather than inside a request.
-2. **Publish and send.** `publish` and `send` reject with `InvalidMessageError` when the call breaks a rule and with `MessageNotSentError` when the Broker fails (see [Publishing and sending](#publishing-and-sending)), and with `MessagingClosedError` once the connection is closed (see step 4).
+2. **Publish and send.** `publish` and `send` reject with `InvalidMessageError` when the call breaks a rule and with `MessageNotSentError` when the Broker fails (see [Publishing and sending](#publishing-and-sending)), and with `MessagingClosedError` once `close()` has closed messaging (see step 4).
 3. **Consume.** `consume(handlers, { resources })` hands each Message Handler the Resources, its options always given, `{}` when no Message Handler takes any, and hands the Broker its Durable consumers once per `Messaging`: consuming twice rejects, and a `consume` the Broker rejects may be called again. It rejects with `MessagingClosedError` once closing has started (see step 4).
 4. **Close.** The Service calls `close()` at shutdown, which:
    - stops consuming;
@@ -223,12 +223,27 @@ The interface assumes JetStream semantics: the core refuses what NATS would not 
 
 #### When the connection closes for good
 
-nats.js closes a connection for good when it stops reconnecting, as the options the Service's `connect` gives it decide, or when the Service closes it. That `Messaging` never works again:
+nats.js closes a connection for good when it stops reconnecting, as the options the Service's `connect` gives it decide, or when the Service closes it itself, other than through `close()`, after which calls reject with `MessagingClosedError` (see [Connecting](#connecting)). That `Messaging` never works again:
 
 - pulling ends, and each Durable consumer it pulled from reports `pull-failed` (see [onBrokerTrouble](#onbrokertrouble)), except one whose pulls were already failing, which reported it then;
 - every `publish` and `send` rejects with `MessageNotSentError`, however often the call is retried.
 
-The Service holds the `NatsConnection` its own `connect` returned, so it can watch its `closed()`, also when it only publishes. That promise resolves whenever the connection closes, with an error or, as when `close` drained it or a connection that does not reconnect lost its server, with none, so a Service that has not called `close` takes either as the loss. Reconnecting is the Service's: a new `messaging()`, whose `publisher` and `sender` its Handlers must be handed, or a new process.
+A Service, one that only publishes included, learns of it from the `closed()` of the `NatsConnection` its own `connect` returns:
+
+```ts
+import { connect } from '@nats-io/transport-node';
+import { jetstream } from '@cf-loom/messaging/jetstream';
+
+const broker = jetstream({
+  connect: async () => {
+    const connection = await connect({ servers: process.env.NATS_URL });
+    connection.closed().then((error) => logger.error('the NATS connection closed', { cause: error }));
+    return connection;
+  },
+});
+```
+
+That promise resolves whenever the connection closes, with an error or, as when `close` drained it or a connection that does not reconnect lost its server, with none, so a Service that has not called `close` takes either as the loss. Reconnecting is the Service's: a new process, or a new `messaging()`, whose `publisher` and `sender` its Handlers must be handed and which must `consume` again.
 
 #### NATS permissions
 
@@ -444,7 +459,7 @@ On SNS/SQS the leftovers are found by the same rule: the queues whose `cf-loom:d
 - `Published`, `{ factId, duplicates }`, and `Sent`, `{ factId, duplicate }`: what `publish` and `send` resolve to.
 - `ConsumedFault`: what `onServiceFault` receives, with `declaration`, the Subscription or the Command's Message Version, `name`, the declaration's name (`ChargeCard@1` for a Command), the Delivery's `deliveryCount` and `lastAttempt`, and its `kind`, `invalid-body`, `returned` or `thrown`.
 - `BrokerTrouble`: what `onBrokerTrouble` receives, with `declaration`, `name`, the declaration's name (`ChargeCard@1` for a Command), the unprefixed `durable` and `stream`, and its `kind`, `pull-failed` with its `cause`, or `recovered`.
-- `InvalidMessageError`, with `invalid`, its `InvalidPart`s, by their `kind` `body` with a version's `identity` and `issues`, `id` with `at`, `header` with its `name` and `fit`, and `too-large` with a version's `identity` and `bytes`: what `publish` and `send` reject with when the call breaks a rule, and `deliver` for a refused id, header or header bytes.
+- `InvalidMessageError`, with `invalid`, its `InvalidPart`s, each told by its `kind` (`body`, with a version's `identity` and `issues`; `id`, with `at`; `header`, with its `name` and `fit`; `too-large`, with a version's `identity` and `bytes`): what `publish` and `send` reject with when the call breaks a rule, and `deliver` for a refused id, header or header bytes.
 - `MessageNotSentError`, with `factId` and `sent`: what `publish` and `send` reject with when the Broker failed.
 - `MessagingClosedError`: what `publish`, `send` and `consume` reject with once messaging is closed, and `consume` while it is closing; the reason of a Handler's `signal` once messaging starts closing.
 - `CloseAbortedError`, with `handedBack`, each `{ name, subject, messageId, factId }`: what `close` rejects with when its signal aborted while Deliveries were still settling, its `cause` the signal's reason.

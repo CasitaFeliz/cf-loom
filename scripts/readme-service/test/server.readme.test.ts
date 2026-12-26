@@ -77,7 +77,7 @@ describe('the server README’s onServiceFault', () => {
   test('a Fault a Handler returned is logged with its message', async () => {
     const { status, logged } = await settledWith(async () => new Response(null, { status: 502 }));
 
-    expect(status).toBe(503);
+    expect(status).toBe(500);
     expect(logged).toMatchObject([
       { line: 'Internal error', about: { kind: 'returned', endpoint: 'settlePayment' } },
     ]);
