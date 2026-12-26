@@ -175,7 +175,7 @@ A published Service Snapshot's `formerInputs` holds, for each Endpoint, a Former
 
 `group` names the Group that lists the Message Version, as an Endpoint's does; a tombstone has none.
 
-Subjects, Stream names and Durable consumer names are derived from these identities, by the adapter and by `cf-loom broker-plan`, and subjects also by `cf-loom asyncapi`, and are not stored.
+Subjects, Stream names and Durable consumer names are derived from these identities, as [Over the Broker](ARCHITECTURE.md#over-the-broker) in ARCHITECTURE.md says, and are not stored.
 
 ## Origin
 
