@@ -22,16 +22,26 @@ const brief = (lens, probe) =>
     .filter(Boolean)
     .join('\n');
 
-const review = (key, lens) =>
-  agent(brief(lens, `${args.probe}/${key}`), {
-    label: `${args.pr}:${key}`,
-    phase: 'Review',
-    agentType: 'cf-reviewer',
-  }).then((report) => ({ lens: key, report }));
+const review = async (key, lens) => {
+  try {
+    const report = await agent(brief(lens, `${args.probe}/${key}`), {
+      label: `${args.pr}:${key}`,
+      phase: 'Review',
+      agentType: 'cf-reviewer',
+    });
+    return report ? { lens: key, report } : { lens: key, failed: 'its agent returned no report' };
+  } catch (error) {
+    return { lens: key, failed: String(error) };
+  }
+};
 
 const lenses = args.small
   ? [['all', Object.values(LENSES).join('; ')]]
   : Object.entries(LENSES);
 
-const reports = await parallel(lenses.map(([key, lens]) => () => review(key, lens)));
-return reports.filter(Boolean);
+const results = await parallel(lenses.map(([key, lens]) => () => review(key, lens)));
+const failed = results.filter((result) => result.failed);
+if (failed.length > 0) {
+  log(`No report from ${failed.map(({ lens }) => lens).join(', ')}: run each again before judging the round.`);
+}
+return results;
