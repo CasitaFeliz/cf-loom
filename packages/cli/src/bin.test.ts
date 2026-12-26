@@ -6323,9 +6323,10 @@ function npmPublishing(lab: Lab, manifest: string, userConfig: string) {
   const folder = lab.aFolder();
   writeFileSync(join(folder, 'package.json'), manifest);
   const args = ['publish', folder, '--tag', 'latest', '--ignore-scripts', '--json'];
-  const options = { cwd: folder, env: lab.anNpmEnvironment({ userConfig }), encoding: 'utf8' };
+  const env = lab.anNpmEnvironment({ userConfig });
+  const options = { cwd: folder, env, encoding: 'utf8' } as const;
   return new Promise<NpmError | undefined>((resolve) => {
-    execFile('npm', args, { ...options, encoding: 'utf8' }, (error, stdout) => {
+    execFile('npm', args, options, (error, stdout) => {
       resolve(error === null ? undefined : JSON.parse(stdout).error);
     });
   });
