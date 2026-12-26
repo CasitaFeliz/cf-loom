@@ -108,48 +108,6 @@ function isUnhidden(graph: NodelessGraph, groups: readonly Group[], group: Group
   });
 }
 
-/** How the walk enters the schemas with an id: in what order, in which declaration, and which it enters while it walks each. */
-type Trace = {
-  readonly graph: NodelessGraph;
-  readonly entries: readonly { index: number; declaration: number }[];
-  readonly below: ReadonlyMap<number, ReadonlySet<number>>;
-};
-
-/**
- * Where the walk enters each schema with an id: depth first, each schema's holds in the order the
- * zod schema keeps them. A schema with no id is entered each time it is met, and one with an id
- * once.
- */
-function traceOf(graph: NodelessGraph): Trace {
-  const entries: { index: number; declaration: number }[] = [];
-  const below = new Map<number, Set<number>>();
-  const open: number[] = [];
-  const enter = (index: number, declaration: number): void => {
-    const hasId = graph.hasId[index] === true;
-    if (hasId && below.has(index)) {
-      return;
-    }
-    if (hasId) {
-      entries.push({ index, declaration });
-      for (const ancestor of open) {
-        below.get(ancestor)?.add(index);
-      }
-      below.set(index, new Set());
-      open.push(index);
-    }
-    for (const to of allStepsOf(graph, index)) {
-      enter(to, declaration);
-    }
-    if (hasId) {
-      open.pop();
-    }
-  };
-  for (const [declaration, root] of graph.declarations.entries()) {
-    enter(root, declaration);
-  }
-  return { graph, entries, below };
-}
-
 function reaches(graph: NodelessGraph, groups: readonly Group[], index: number): boolean {
   const walked = walkedBy(graph, index);
   return groups.some((group) => group.members.some((member) => walked.has(member)));
@@ -173,11 +131,6 @@ function refusalsOf(walked: ReturnType<typeof walkSchemas>) {
     located.kind === 'walked' ? [] : refusalsIn(located.tree),
   );
   return [...new Set(refusals)];
-}
-
-function endpointTextAt(position: number): string {
-  const name = ['First', 'Second', 'Third'][position] ?? '';
-  return `endpoints.GET /${name.toLowerCase()} (get${name})`;
 }
 
 /** A case a graph holds, written when its condition does. */
@@ -253,20 +206,25 @@ function toldIn(graph: NodelessGraph) {
 }
 
 /**
- * The cycles the walk is expected to tell of a graph, each as the schema entered first and where:
- * every nodeless group once, whether a member of it failed on its own or not.
+ * The cycles the walk is expected to tell of a graph, each as the schema it is told at and where:
+ * every nodeless group once, at the def of its member whose id is first in code point order,
+ * whether a member of it failed on its own or not.
  */
 function expectedToldOf(graph: NodelessGraph): readonly string[] {
-  const { entries } = traceOf(graph);
   return nodelessGroupsOf(graph)
-    .map((group) => entries.find((entry) => group.members.includes(entry.index)))
-    .map((first) => `n${first?.index} at exports.r${first?.declaration}`)
+    .map((group) => {
+      const [first] = group.members
+        .filter((member) => graph.hasId[member] === true)
+        .map((member) => `n${member}`)
+        .sort();
+      return `${first} at defs.${first}`;
+    })
     .sort();
 }
 
 /**
  * What the walk got wrong of a graph: a cycle refused that is no nodeless group, told twice or
- * told away from its first entered member, or one of them left untold.
+ * told away from its member whose id is first, or one of them left untold.
  */
 function problemsOfTold(graph: NodelessGraph): readonly string[] {
   const { told, others } = toldIn(graph);
@@ -288,7 +246,7 @@ function isPartlyHidden(graph: NodelessGraph): boolean {
 }
 
 describe('walkSchemas: nodeless cycles of random graphs', () => {
-  test('the walk tells each set of schemas that lead back to each other once, at its first entered member, failing or not, and nothing else', () => {
+  test('the walk tells each set of schemas that lead back to each other once, at its member whose id is first in code point order, failing or not, and nothing else', () => {
     const wrong: string[] = [];
 
     for (const [position, graph] of graphs.entries()) {
@@ -342,27 +300,18 @@ describe('walkSchemas: nodeless cycles of random graphs', () => {
     expect(wrong).toEqual([]);
   });
 
-  test('the line of a cycle lists every declaration that reaches its schema, once', () => {
+  test('the line of a cycle sits at its def and lists no other place', () => {
     const wrong: string[] = [];
 
     for (const [position, graph] of graphs.entries()) {
-      const groups = nodelessGroupsOf(graph);
       const validated = validatedAnswering(graph.declarations.map((root) => graph.schemas[root]!));
       const failures = validated.kind === 'valid' ? [] : validated.failures;
       const lines = failures.map((failure) =>
         failure.kind === 'not-allowed' && failure.construct === nodelessCycle
-          ? [failure.site, ...failure.alsoIn].map(siteTextOf).sort().join()
+          ? [failure.site, ...failure.alsoIn].map(siteTextOf).join()
           : `other ${failure.kind}`,
       );
-      const expected = toldIn(graph).told.map(({ index }) => {
-        const group = groups.find((other) => other.members.includes(index));
-        return graph.declarations
-          .map((root, declared) => ({ root, declared }))
-          .filter(({ root }) => group !== undefined && reaches(graph, [group], root))
-          .map(({ declared }) => endpointTextAt(declared))
-          .sort()
-          .join();
-      });
+      const expected = toldIn(graph).told.map(({ index }) => `defs.n${index}`);
       if (lines.sort().join('|') !== expected.sort().join('|')) {
         wrong.push(`seed ${position + 1}: ${lines.join('|')} not ${expected.join('|')}`);
       }

@@ -1,6 +1,11 @@
-import type * as core from 'zod/v4/core';
 import { joinedOf, type Token, wordOf } from '../lines/index.ts';
-import type { Origin, OriginOf, Place } from '../walker/index.ts';
+import {
+  filedDeclarationOf,
+  type MeetingWalk,
+  type Origin,
+  type OriginOf,
+  type Place,
+} from '../walker/index.ts';
 import type { Declarations } from '../written/index.ts';
 import { exportNamesOf } from './export-names.ts';
 import { type DeclarationFailure, failure } from './failures.ts';
@@ -124,12 +129,15 @@ export function schemaOriginsOf(packages: readonly ImportedDefinitions[]): Origi
 export function provenanceFailures(
   { guards, codes }: Declarations,
   packages: readonly ImportedDefinitions[],
-  met: ReadonlyMap<core.$ZodType, Place>,
+  { met, defStandings }: Pick<MeetingWalk, 'met' | 'defStandings'>,
 ): readonly DeclarationFailure[] {
   const declared: { readonly at: Place; readonly declaration: unknown }[] = [
     ...guards.map(({ at, guard }) => ({ at, declaration: guard })),
     ...codes.map(({ at, rejections: [first] }) => ({ at, declaration: first.rejection })),
-    ...[...met].map(([schema, at]) => ({ at, declaration: schema })),
+    ...[...met].map(([schema, at]) => ({
+      at: { ...at, declaration: filedDeclarationOf(at, defStandings) },
+      declaration: schema,
+    })),
   ];
   return declared
     .map(({ at, declaration }) => failureAt(at, definitionsPackageOf(packages, declaration)))

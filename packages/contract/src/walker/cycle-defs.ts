@@ -1,4 +1,5 @@
-import { idRefusalOf, writtenIdOf } from './metadata.ts';
+import { byCodePoint } from './canonical-json.ts';
+import { hasOwnId, idRefusalOf, writtenIdOf } from './metadata.ts';
 import { nodelessCyclesOf } from './nodeless-cycles.ts';
 import { type RefNode, refNameOf, type SchemaNode } from './nodes.ts';
 import {
@@ -24,17 +25,18 @@ import {
 } from './walked.ts';
 
 /**
- * An id names a cycle, so on a schema that lies on none it is refused, unless the walk refused a
- * schema inside for its depth and did not see all it reaches. Off a cycle, the failure does not
- * depend on where the schema is met, so it answers every later use.
+ * An id names a cycle, so on a schema that lies on none one the walk accepts is refused, unless the
+ * walk refused a schema inside for its depth and did not see all it reaches. Off a cycle, what a
+ * schema with an id holds does not depend on where it is met, so its answer serves every later use.
  */
 export function offCycle(state: State, entered: Entered, node: Walked): Walked {
-  if (entered.id === undefined) {
+  if (!hasOwnId(entered.schema)) {
     return node;
   }
-  const failure = isWalkedInPart(state, node)
-    ? node
-    : refusedBeside(notAllowed(entered.at, refusedAcyclicId(entered.id)), node);
+  const failure =
+    entered.id === undefined || isWalkedInPart(state, node)
+      ? node
+      : refusedBeside(notAllowed(entered.inside, refusedAcyclicId(entered.id)), node);
   state.remembered.remember(entered, failure);
   return failure;
 }
@@ -51,11 +53,11 @@ export function writeDef(state: State, entered: Entered, node: Walked): Walked {
   }
   const ref: RefNode = { type: 'ref', name: written };
   const nullable = nullableDefRefusalsOf(entered, written, node);
-  const owner = state.schemaById.get(written);
-  if (owner !== undefined && owner !== entered.schema) {
-    return duplicateDef(state, entered, { node, nullable, ref });
+  const owner = state.entryById.get(written);
+  if (owner !== undefined && owner.schema !== entered.schema) {
+    return duplicateDef(state, entered, { owner, node, nullable, ref });
   }
-  state.schemaById.set(written, entered.schema);
+  state.entryById.set(written, entered);
   entered.def = outlineOf(node);
   if (node.kind === 'not-allowed' || nullable.length > 0) {
     return dropOpenGroup(state, entered, failed(failuresOf([...nullable, node]), ref));
@@ -65,11 +67,13 @@ export function writeDef(state: State, entered: Entered, node: Walked): Walked {
 
 /** The refusal of a def that admits null, which `.nullable()` on each use would not. */
 function nullableDefRefusalsOf(entered: Entered, id: string, node: Walked): readonly Failed[] {
-  return outlineOf(node).nullable === true ? [notAllowed(entered.at, refusedNullableDef(id))] : [];
+  const isNullable = outlineOf(node).nullable === true;
+  return isNullable ? [notAllowed(entered.inside, refusedNullableDef(id))] : [];
 }
 
 /** A schema with an id another schema wrote, which is told beside what its own walk refused. */
 type Duplicate = {
+  readonly owner: Entered;
   readonly node: Walked;
   readonly nullable: readonly Failed[];
   readonly ref: RefNode;
@@ -77,14 +81,18 @@ type Duplicate = {
 
 /**
  * A second schema with an id is that refusal, built nothing; an id the walk refuses is renamed by
- * its fix, so it is no duplicate and the schema fails as any def does.
+ * its fix, so it is no duplicate and the schema fails as any def does. The refusal is of both
+ * schemas, so its line takes the first of their standings.
  */
-function duplicateDef(state: State, entered: Entered, { node, nullable, ref }: Duplicate): Walked {
+function duplicateDef(state: State, entered: Entered, duplicate: Duplicate): Walked {
+  const { owner, node, nullable, ref } = duplicate;
   if (idRefusalOf(ref.name) !== undefined) {
     return dropOpenGroup(state, entered, failed(failuresOf([...nullable, node]), ref));
   }
-  const duplicate = notAllowed(entered.at, refusedDuplicateId(ref.name));
-  return rememberedAs(state, entered, failed(failuresOf([...nullable, duplicate, node])));
+  const ofBoth = [entered, owner].map(({ inside }) =>
+    notAllowed(inside, refusedDuplicateId(ref.name)),
+  );
+  return rememberedAs(state, entered, failed(failuresOf([...nullable, ...ofBoth, node])));
 }
 
 function rememberedAs(state: State, entered: Entered, answer: Walked): Walked {
@@ -154,9 +162,8 @@ type StandingDef = WrittenDef & { readonly def: SchemaNode };
 /** Every def the walk wrote or was writing, a def that failed or was failed included, in the order written. */
 function judgedEntriesOf(state: State): readonly WrittenDef[] {
   const entries: WrittenDef[] = [];
-  for (const [name, schema] of state.schemaById) {
-    const entered = state.remembered.enteredOf(schema);
-    if (entered?.def !== undefined) {
+  for (const [name, entered] of state.entryById) {
+    if (entered.def !== undefined) {
       entries.push({ name, entered, def: entered.def });
     }
   }
@@ -180,7 +187,7 @@ export function defsOf(state: State): Readonly<Record<string, SchemaNode>> {
 
 /**
  * A group of schemas closing: each nodeless cycle among the defs it wrote, a def that failed or
- * was failed included, is refused once, at its def the walk entered first, and the group fails
+ * was failed included, is refused once, at its def whose id is first in code point order, and the group fails
  * with them beside its root's own refusals. Read once per group, so the walk reads each def once.
  */
 export function refuseNodelessCycles(state: State, root: Entered, result: Walked): Walked {
@@ -197,7 +204,7 @@ export function refuseNodelessCycles(state: State, root: Entered, result: Walked
   }
   const told = new Set<readonly string[]>();
   const refusals: FailureTree[] = [];
-  for (const writtenDef of written) {
+  for (const writtenDef of [...written].sort((left, right) => byCodePoint(left.name, right.name))) {
     const cycle = cycleOf.get(writtenDef.name);
     if (cycle !== undefined && !told.has(cycle)) {
       told.add(cycle);
@@ -221,9 +228,9 @@ function writtenDefsOf(state: State, fromSlot: number): readonly WrittenDef[] {
   return written;
 }
 
-/** The refusal of a nodeless cycle at its def, which that def's own memo claims. */
+/** The refusal of a nodeless cycle at its def, told there, so no schema around it claims it. */
 function refuseCycleAt(state: State, { name, entered }: WrittenDef): FailureTree {
-  const refusal = notAllowed(entered.at, refused.nodelessCycle, { type: 'ref', name });
-  state.memos.raisedIn(entered.schema, refusal.tree);
+  const refusal = notAllowed(entered.inside, refused.nodelessCycle, { type: 'ref', name });
+  state.memos.placed(refusal.tree);
   return refusal.tree;
 }

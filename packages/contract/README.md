@@ -460,11 +460,11 @@ export const category = z
 
 An id is camelCase (`^[a-z][a-zA-Z0-9]*$`, see [The Root](#the-root)). It is read from the schema's own metadata, never looked up by name, and is unique in the Snapshot, so a Definitions Package's ids count too. `.meta({ id })` is the last call: zod keeps an id only on the schema it was given to, so `.describe()`, another `.meta()` or a check after it builds a schema without it. An id that fails on a schema of its cycle still names that cycle, so its own line is the only one; an id on a field's wrapper is not on the cycle, so that cycle also gets its own line. `generate` fails on:
 
-- a cycle with no id on any schema of it, a cycle whose id a later call dropped included (its line names that id when it is a camelCase name), and a cycle through `z.lazy()`, unions, intersections, `.nullable()` and annotations alone, whatever the order of a union's options, since zod's parse never ends on a value no other option accepts (`const node = z.union([z.lazy(() => node), z.string()]).meta({ id: 'node' })`): a cycle passes through a node of another kind, such as an object;
+- a cycle with no id on any schema of it, a cycle whose id a later call dropped included (its line names that id when it is a camelCase name, unless the schema the line is at is first met again on another cycle), and a cycle through `z.lazy()`, unions, intersections, `.nullable()` and annotations alone, whatever the order of a union's options, since zod's parse never ends on a value no other option accepts (`const node = z.union([z.lazy(() => node), z.string()]).meta({ id: 'node' })`): a cycle passes through a node of another kind, such as an object;
 - an id that is not camelCase, an id on a schema that lies on no cycle (not judged on a schema that holds one nested too deeply as written, whose cycle may close beyond it), and one id on two schemas;
 - an id on a field's `.optional()` or `.nonoptional()`, or on a schema that admits `null`, directly, through `z.lazy()` or as an intersection of nullable objects: put it on the schema inside, and `.nullable()` on each use.
 
-What is Not allowed inside a cycle is reported wherever the cycle is used.
+What is Not allowed inside a cycle is reported once; [Failures](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/cli/README.md#failures) in the CLI README says at which place, which is not always the cycle's schema with an id.
 
 ## Open Enums
 

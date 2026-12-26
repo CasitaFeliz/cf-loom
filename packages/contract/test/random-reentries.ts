@@ -138,49 +138,62 @@ export function failsInsideGroup(graph: ReentryGraph): boolean {
   );
 }
 
+/** Where an anchor's plain walk refuses a cycle: the site of the anchor and the path inside it. */
+export type CyclePlace = { readonly site: string; readonly location: string };
+
 /** The cycles no id names that a plain walk of the graph meets, and how often it meets a schema its path holds twice. */
 export type CycleMeetings = {
-  /** The exports the roots are walked as, `r0`, `r1` and `r2`, and the locations, `exports.r0 e0.e2`, where the walk refuses a cycle. */
+  /** The sites, an export `r0`, `r1` or `r2` or a def `n<i>`, and the paths, `exports.r0 e0.e2`, where the walk refuses a cycle. */
   readonly lines: ReadonlySet<string>;
+  /** For each schema a cycle is met again at, the places the anchors meet it. */
+  readonly metAt: ReadonlyMap<number, readonly CyclePlace[]>;
   /** How many times the walk meets a schema while its path already holds that schema twice. */
   readonly metOnPathTwice: number;
 };
 
+/** A walk of one anchor: what it remembers answers nothing in another. */
+type Anchor = { readonly site: string; readonly remembered: Set<number> };
+
+/** Where the walk stands: the anchor it walks, and the path inside it. */
+type Standing = { readonly anchor: Anchor; readonly location: string };
+
 type Meeting = {
   readonly graph: ReentryGraph;
   readonly lines: Set<string>;
-  readonly remembered: Set<number>;
+  readonly metAt: Map<number, CyclePlace[]>;
+  /** The schemas with an id already walked, which are walked once. */
+  readonly walked: Set<number>;
   readonly path: number[];
-  /** The root being walked, as its site is named. */
-  site: string;
   metOnPathTwice: number;
 };
 
 /**
  * What a plain depth-first walk of the graph refuses as a cycle no id names, in the order the
- * walker walks: a schema met again with an id is a `ref`, one with no id on a cycle none of whose
- * schemas has an id is refused there and remembered with the cycle, and one on a cycle through an
- * id is entered again. A schema with an id is remembered once it is walked.
+ * walker walks, read afresh from each anchor, a root or a schema with an id: a schema met again
+ * with an id is a `ref`, one with no id on a cycle none of whose schemas has an id is refused there
+ * and remembered with the cycle, and one on a cycle through an id is entered again. A schema with
+ * an id is walked once.
  */
 export function cycleMeetingsOf(graph: ReentryGraph): CycleMeetings {
   const meeting: Meeting = {
     graph,
     lines: new Set(),
-    remembered: new Set(),
+    metAt: new Map(),
+    walked: new Set(),
     path: [],
-    site: '',
     metOnPathTwice: 0,
   };
   for (const [position, root] of graph.roots.entries()) {
-    meeting.site = `exports.r${position}`;
-    meet(meeting, root, '');
+    const anchor = { site: `exports.r${position}`, remembered: new Set<number>() };
+    meet(meeting, { anchor, location: '' }, root);
   }
-  return { lines: meeting.lines, metOnPathTwice: meeting.metOnPathTwice };
+  return { lines: meeting.lines, metAt: meeting.metAt, metOnPathTwice: meeting.metOnPathTwice };
 }
 
-function meet(meeting: Meeting, index: number, location: string): void {
-  const { graph, path, remembered } = meeting;
-  if (remembered.has(index)) {
+function meet(meeting: Meeting, standing: Standing, index: number): void {
+  const { graph, path, walked } = meeting;
+  const { anchor } = standing;
+  if (walked.has(index) || anchor.remembered.has(index)) {
     return;
   }
   if (path.filter((held) => held === index).length >= 2) {
@@ -191,19 +204,34 @@ function meet(meeting: Meeting, index: number, location: string): void {
     return;
   }
   if (closing >= 0 && !path.slice(closing).some((held) => graph.hasId[held] === true)) {
-    meeting.lines.add(`${meeting.site} ${location}`);
+    refuse(meeting, standing, index);
     for (const held of path.slice(closing)) {
-      remembered.add(held);
+      anchor.remembered.add(held);
     }
     return;
   }
-  path.push(index);
-  for (const [field, { to, wrap }] of (graph.holds[index] ?? []).entries()) {
+  if (graph.hasId[index] !== true) {
+    walkHolds(meeting, standing, index);
+    return;
+  }
+  const inner = { site: `defs.n${index}`, remembered: new Set<number>() };
+  walkHolds(meeting, { anchor: inner, location: '' }, index);
+  walked.add(index);
+}
+
+function walkHolds(meeting: Meeting, { anchor, location }: Standing, index: number): void {
+  meeting.path.push(index);
+  for (const [field, { to, wrap }] of (meeting.graph.holds[index] ?? []).entries()) {
     const step = `e${field}${stepText[wrap]}`;
-    meet(meeting, to, location === '' ? step : `${location}.${step}`);
+    const inside = location === '' ? step : `${location}.${step}`;
+    meet(meeting, { anchor, location: inside }, to);
   }
-  path.pop();
-  if (graph.hasId[index] === true) {
-    remembered.add(index);
-  }
+  meeting.path.pop();
+}
+
+function refuse(meeting: Meeting, { anchor, location }: Standing, index: number): void {
+  meeting.lines.add(`${anchor.site} ${location}`);
+  const places = meeting.metAt.get(index) ?? [];
+  places.push({ site: anchor.site, location });
+  meeting.metAt.set(index, places);
 }

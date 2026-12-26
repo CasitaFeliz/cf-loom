@@ -147,9 +147,10 @@ export type Composition = {
 export type Reach = { readonly at: Reached; within: Memo | undefined };
 
 /**
- * A schema the walk entered once and answers from memory after: a def, a schema with an id that
- * failed or a member of a cycle no id names. Where the walk entered it, and every place it is
- * reached, that first place included; what was raised inside it sits under that first place.
+ * A schema with no id that one anchor walked once and answers from memory after: a member of a
+ * cycle no id names. Where that walk entered it, and every place the anchor reaches it, that first
+ * place included; what was raised inside it sits under that first place. A schema with an id places
+ * what it holds from its `defs.<id>` and claims nothing.
  */
 export type Memo = { readonly at: Reached; readonly reaches: Reach[] };
 

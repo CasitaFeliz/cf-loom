@@ -1,9 +1,11 @@
 import type { NotAllowed } from './nodes.ts';
 import { type Failed, failed, type Outline, type Reached } from './walked.ts';
-import { writtenNestingLimit } from './written-depth.ts';
 
 /** A construct as the Not allowed list writes it, and what the documents name instead. */
 export type Refused = { readonly construct: string; readonly instead?: string };
+
+/** The most schemas a path may enter below its root, as the author wrote them, the root the first. */
+export const writtenNestingLimit = 256;
 
 const nullableInstead = '.nullable()';
 const dynamicKeysInstead = 'z.record()';
@@ -211,14 +213,6 @@ export function refusedStringFormat(format: string): Refused {
 /** One failure, as the walk of a schema returns it, with the node the walk was building, or none for a construct refused at its own schema. */
 export function notAllowed(at: Reached, construct: Refused, outline?: Outline): Failed {
   return failed([{ kind: 'not-allowed', ...at, ...construct }], outline);
-}
-
-/**
- * Whether a refusal is of a cycle no id names, which has no identity to share: each declaration's
- * walk meets it afresh, so it is told where that walk refused it.
- */
-export function isUnnamedCycle({ construct }: NotAllowed): boolean {
-  return construct === refused.unnamedCycle.construct;
 }
 
 /**

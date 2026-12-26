@@ -78,25 +78,31 @@ function itemWordsOf(value: unknown): readonly string[] {
   return kind === undefined ? [String(value)] : kind.split(' ');
 }
 
-type IdentifiedSite = Extract<Site, { readonly kind: 'endpoint' | 'event' | 'command' }>;
+type IdentifiedSite = Extract<Site, { readonly kind: 'endpoint' | 'event' | 'command' | 'def' }>;
 
-/** A drawn Endpoint, Event or Command site: its identity as drawn, a method and a path, or a name and a version. */
+/** A drawn Endpoint, Event, Command or def site: its identity as drawn, a method and a path, or a name and a version, or a def's id. */
 function siteFrom(drawn: Draws): IdentifiedSite {
   const roll = drawn.next();
-  if (roll < 0.5) {
+  if (roll < 0.2) {
+    return { kind: 'def', name: textFrom(drawn) };
+  }
+  if (roll < 0.6) {
     return {
       kind: 'endpoint',
       identity: `${drawn.next() < 0.5 ? 'GET' : textFrom(drawn)} /${textFrom(drawn)}`,
       name: textFrom(drawn),
     };
   }
-  return { kind: roll < 0.75 ? 'event' : 'command', identity: `${textFrom(drawn)}@1` };
+  return { kind: roll < 0.8 ? 'event' : 'command', identity: `${textFrom(drawn)}@1` };
 }
 
 /** What a reader of a list of sites takes from a site. */
 function readSiteOf(site: IdentifiedSite): ReadSite {
   if (site.kind === 'endpoint') {
     return { kind: 'endpoints', identity: site.identity, name: site.name };
+  }
+  if (site.kind === 'def') {
+    return { kind: 'defs', identity: site.name };
   }
   return { kind: site.kind === 'event' ? 'events' : 'commands', identity: site.identity };
 }
@@ -229,7 +235,15 @@ describe('the items of a line read back', () => {
 describe('the writers of a Token read back', () => {
   test('the name of a site reads back as its text, after the words the site writes', () => {
     const drawn = draws(594);
-    const kinds = ['code', 'group', 'guard', 'subscription', 'dependency', 'export'] as const;
+    const kinds = [
+      'code',
+      'group',
+      'guard',
+      'subscription',
+      'dependency',
+      'export',
+      'def',
+    ] as const;
     const prefixes = [
       'codes.',
       'groups.',
@@ -237,6 +251,7 @@ describe('the writers of a Token read back', () => {
       'subscriptions.',
       'dependencies.',
       'exports.',
+      'defs.',
     ];
     for (let draw = 0; draw < drawCount; draw++) {
       const position = Math.floor(drawn.next() * kinds.length);
@@ -261,6 +276,17 @@ describe('the writers of a Token read back', () => {
       expect(text.startsWith(prefix) && text.endsWith(')'), JSON.stringify(name)).toBe(true);
       expect(readKeyAt(text.slice(0, -1), prefix.length), JSON.stringify(name)).toBe(name);
     }
+  });
+
+  test.for(['a, b', 'and', 'a.b'])('a def site named %j reads back in a list as its id', (name) => {
+    const site = siteTextOf({ kind: 'def', name });
+
+    const read = readSiteList(joinedOf([site, site], 'and'));
+
+    expect(read).toEqual([
+      { kind: 'defs', identity: name },
+      { kind: 'defs', identity: name },
+    ]);
   });
 
   test('a list of drawn sites reads back as one site each, whatever its identities hold', () => {
