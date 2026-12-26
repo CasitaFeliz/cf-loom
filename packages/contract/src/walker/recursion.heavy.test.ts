@@ -1430,7 +1430,7 @@ describe('walkSchemas: recursion', () => {
       });
     });
 
-    test('an id off a cycle whose failure holds a cycle no id names is told at its def in each declaration', () => {
+    test('an id off a cycle whose failure holds a cycle no id names is walked once, and told at its def', () => {
       const holder = z.object({ unnamed: anUnnamedCycle() }).meta({ id: 'holder' });
 
       const walked = walkSchemas(
