@@ -2115,7 +2115,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
 
     const ran = cfLoomPreloading(project, preload, 'generate');
 
-    const shown = join(project, 'missing-node');
+    const shown = join(project, 'missing- [31mnode [0m');
     const line = `The process that runs the project's code cannot be run: spawn ${shown} ENOENT`;
     expect(ran).toEqual(endedOn(line, 'lines'));
   });

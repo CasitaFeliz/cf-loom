@@ -1977,7 +1977,7 @@ describe.concurrent('baselineOf', () => {
     );
   });
 
-  test('a failure message is the first line of npm’s summary, with ANSI and control characters removed', async ({
+  test('a failure message is the first line of npm’s summary, without its control characters', async ({
     lab,
   }) => {
     const packument = `/${ordersPackage.replace('/', '%2f')}`;
@@ -1986,7 +1986,7 @@ describe.concurrent('baselineOf', () => {
 
     const { read } = await readOrders(lab, { answers });
 
-    expect(failureIn(read)).toContain('red end)');
+    expect(failureIn(read)).toContain('- [31mred [0m end)');
     expect(failureIn(read)).not.toContain('second line');
     expect(failureIn(read)).not.toMatch(/\p{Cc}/u);
   });

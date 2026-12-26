@@ -16,9 +16,12 @@ describe('the line a text is printed as', () => {
     expect(printed).toBe(line);
   });
 
-  test('is made in time that grows with the length of the text', () => {
+  test.each([
+    ['a URL', '', 'a.'],
+    ['an escape sequence', '\u001b', ';#'],
+  ])('is made in time that grows with the length of the text, after the start of %s', (_, start, part) => {
     const run = (size: number) => {
-      const text = 'a.'.repeat(size / 2);
+      const text = `${start}${part.repeat(size / part.length)}`;
       return () => lineOf(text);
     };
 
