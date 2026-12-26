@@ -315,7 +315,7 @@ describe('cf-loom publish: the packages a staged Definitions Package reaches', (
       'imports one that exports a then that never settles',
       "import * as x from 'x'; void x;",
       'export function then() {}',
-      ['x'],
+      ['x', 'x'],
     ],
   ] as const)('a Definitions Package that %s is published', async ([, top, code, log], { lab }) => {
     const source = `${top}\nimport { defineDefinitions } from '@cf-loom/contract';\nexport const definitions = defineDefinitions({});\n`;

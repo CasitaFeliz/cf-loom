@@ -8682,6 +8682,128 @@ describe.concurrent('cf-loom publish', () => {
     });
   });
 
+  test('a Definitions Package whose built entry writes on stdout and stderr is published, and only cf-loom’s lines are printed', async ({
+    lab,
+  }) => {
+    const source = aDefinitionsModule();
+    const built = `${Object.values(writers).join('\n')}\n${source}`;
+    const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source, built }));
+
+    const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+    const published = `${neverPublished(registry, '@org/definitions')}\nPublished @org/definitions@1.0.0\n`;
+    expect(ran).toEqual({ status: 0, stdout: published, stderr: '' });
+  });
+
+  test.for(
+    (Object.keys(enders) as Ender[]).flatMap((ender) =>
+      (['lines', 'json'] as const).map((output) => [ender, output] as const),
+    ),
+  )(
+    'a built entry that writes, then ends its process by %s, ends publish under %s in one line, and nothing is put or left behind',
+    async ([ender, output], { lab }) => {
+      const [code, line] = enders[ender];
+      const source = aDefinitionsModule();
+      const built = `${Object.values(writers).join('\n')}\n${code}\n${source}`;
+      const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source, built }));
+      const args = output === 'json' ? ['--json'] : [];
+
+      const { ran, registry } = await publishedAgainst(lab, { project, served: {} }, ...args);
+
+      expect(ran).toMatchObject({ status: 3, stderr: `${line}\n` });
+      if (output === 'json') {
+        expect(documentOf(ran)).toMatchObject({ status: 3, errors: [line], published: false });
+      } else {
+        expect(ran.stdout).toBe(`${neverPublished(registry, '@org/definitions')}\n`);
+      }
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test.for([
+    [
+      'bytes no frame begins with',
+      'no frame\\n',
+      /^cf-loom failed: src\/own-process\/frames\.ts:\d+: the process that runs the project's code sent bytes no frame begins with\n$/,
+    ],
+    ['the start of a frame, then ends', 'x 0 10 0\\nabc', endedWith(0)],
+  ] as const)(
+    'a built entry that sends %s on fd 3 is not published, and nothing is left behind',
+    async ([, sent, printed], { lab }) => {
+      const source = aDefinitionsModule();
+      const written = `process.getBuiltinModule('node:fs').writeSync(3, '${sent}');`;
+      const built = `${written}\nprocess.exit(0);\n${source}`;
+      const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source, built }));
+
+      const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+      expect(ran.status).toBe(3);
+      expect(ran.stderr).toMatch(printed);
+      expect(ran.stderr.split('\n')).toHaveLength(2);
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('a throw of cf-loom’s own while it checks a built entry is one cf-loom failed line', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const preload = [
+      "if (/built-entry-process\\.[jt]s$/.test(process.argv[1] ?? '')) {",
+      '  const { alloc } = Buffer;',
+      '  Buffer.alloc = (...args) => {',
+      '    Buffer.alloc = alloc;',
+      "    throw new Error('boom in the check');",
+      '  };',
+      '}',
+      '',
+    ].join('\n');
+    write(project, { 'node_modules/preload/preload.mjs': preload });
+    const registry = await lab.aRegistry({});
+    const hook = pathToFileURL(join(project, 'node_modules/preload/preload.mjs')).href;
+    const preloaded = Object.fromEntries([
+      ...Object.entries(lab.anNpmEnvironment({ userConfig: loginTo(registry) })),
+      ['NODE_OPTIONS', `--import ${hook}`],
+    ]);
+
+    const ran = await cfLoomWith(project, preloaded, 'publish');
+
+    expect(ran.status).toBe(3);
+    expect(ran.stderr).toMatch(
+      /^cf-loom failed: src\/commands\/built-entry-process\.ts:\d+: boom in the check\n$/,
+    );
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test('the process that imports a built entry which never ends is gone once the CLI’s own process is stopped', async ({
+    lab,
+    onTestFinished,
+  }) => {
+    const source = aDefinitionsModule();
+    const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source }));
+    const recordPid = `process.getBuiltinModule('node:fs').writeFileSync('command-pid.txt', String(process.pid));`;
+    const waiting = 'await new Promise(() => setInterval(() => {}, 1000));';
+    write(project, { 'dist/index.js': `${recordPid}\n${waiting}\n${source}` });
+    const registry = await lab.aRegistry({});
+    const cli = spawn(process.execPath, [bin, 'publish'], {
+      cwd: project,
+      env: lab.anNpmEnvironment({ userConfig: loginTo(registry) }),
+      stdio: 'ignore',
+    });
+    onTestFinished(() => {
+      cli.kill('SIGKILL');
+    });
+    const entryPid = await recordedPidIn(project);
+    onTestFinished(() => stopped(entryPid));
+
+    cli.kill('SIGKILL');
+
+    await untilGone(entryPid);
+    expect(isAlive(entryPid)).toBe(false);
+  });
+
   test.skipIf(isRoot)(
     'a staging folder that cannot be removed leaves a published version published: publish names the folder',
     async ({ lab }) => {

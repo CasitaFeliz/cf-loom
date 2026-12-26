@@ -19,10 +19,11 @@ const start = {
   env: { ...process.env },
 };
 
-/** A file of the CLI's that runs the project's code, and its arguments. */
+/** A file of the CLI's that runs the project's code, its arguments, and the folder it runs in when not this process's. */
 export type OwnProcess = {
   readonly path: string;
   readonly args: readonly string[];
+  readonly cwd?: string;
 };
 
 /** How a process of its own ended: with the end it sent, or before it sent one, which the line says. */
@@ -42,7 +43,7 @@ type Received =
  * bytes no frame begins with stop that process and are thrown.
  */
 export async function ranInOwnProcess(
-  { path, args }: OwnProcess,
+  { path, args, cwd }: OwnProcess,
   onFound: (frame: FoundFrame) => void,
 ): Promise<OwnProcessEnded> {
   let receivedSoFar = (): Received => ({ kind: 'reading' });
@@ -50,7 +51,7 @@ export async function ranInOwnProcess(
     label,
     file: start.file,
     args: [...start.nodeOptions, path, ...args],
-    options: { env: start.env, stdio: ['ignore', 'ignore', 'ignore', 'pipe'] },
+    options: { cwd, env: start.env, stdio: ['ignore', 'ignore', 'ignore', 'pipe'] },
   };
   const ended = await spawnedEndOf(spawning, (child) => {
     receivedSoFar = receiverOf(child, onFound);
