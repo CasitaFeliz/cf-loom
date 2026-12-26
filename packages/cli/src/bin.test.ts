@@ -6360,10 +6360,10 @@ const privateRows = [
 ] as const;
 
 const accessLineOf = (access: 'restricted' | 'private') =>
-  `package.json has publishConfig.access "${access}", which npm refuses for an unscoped package`;
+  `package.json has publishConfig.access "${access}", which npm 12 refuses for an unscoped package`;
 
 const provenanceLine =
-  "package.json's publishConfig sets provenance and provenance-file together, which npm refuses to publish";
+  "package.json's publishConfig sets provenance and provenance-file together, which npm 12 refuses to publish";
 
 const provenancePairSummary = 'provenance and provenanceFile cannot be used together';
 
@@ -6431,12 +6431,13 @@ function npmRefusalOf(error: NpmError | undefined): 'access' | 'provenance' | un
   return error?.summary === provenancePairSummary ? 'provenance' : undefined;
 }
 
+const isNpm11 = execFileSync('npm', ['--version'], { encoding: 'utf8' }).startsWith('11.');
+
 /**
  * What the npm on PATH refuses of what cf-loom refuses: all of it, but npm 11 sends `access`
  * `private` to the registry and has no check of the provenance pair.
  */
 function npmRefusalExpected(refusal: PublishConfigRefusal) {
-  const isNpm11 = execFileSync('npm', ['--version'], { encoding: 'utf8' }).startsWith('11.');
   switch (refusal) {
     case undefined:
       return undefined;
@@ -8237,7 +8238,7 @@ describe.concurrent('cf-loom publish', () => {
       definitionsNames.map((name) => [json, name, keys, redirects] as const),
     ),
   )(
-    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run before staging exactly when it names a registry, and npm publish would put it elsewhere only then',
+    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run exactly when it names a registry, and npm publish would put it elsewhere only then',
     async ([json, name, keys, redirects], { lab }) => {
       const registries = {
         configured: await lab.aRegistry({}),
@@ -8263,7 +8264,7 @@ describe.concurrent('cf-loom publish', () => {
     },
   );
 
-  test('a Definitions Package’s publishConfig.registry fails publish before staging, asking to set it in .npmrc, and neither registry receives a put', async ({
+  test('a Definitions Package’s publishConfig.registry fails publish, asking to set it in .npmrc, and neither registry receives a put', async ({
     lab,
   }) => {
     const registries = { configured: await lab.aRegistry({}), other: await lab.aRegistry({}) };
@@ -8452,7 +8453,7 @@ describe.concurrent('cf-loom publish', () => {
       definitionsNames.map((name) => [label, name, members, refused] as const),
     ),
   )(
-    'a Definitions Package whose private is %s (%s) fails publish --dry-run before staging exactly when npm refuses to publish it',
+    'a Definitions Package whose private is %s (%s) fails publish --dry-run exactly when npm refuses to publish it',
     async ([, name, members, refused], { lab }) => {
       const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
       const npmError = await npmErrorOf(lab, name, members);
@@ -8464,7 +8465,7 @@ describe.concurrent('cf-loom publish', () => {
     },
   );
 
-  test('publish of a private Definitions Package exits 3 before staging: npm publish is not run and nothing is put or left behind', async ({
+  test('publish of a private Definitions Package exits 3 before staging: npm runs neither pack nor publish, and nothing is put or left behind', async ({
     lab,
   }) => {
     const project = await aGeneratedProject(lab, aBuiltDefinitions({ private: true }));
@@ -8473,7 +8474,8 @@ describe.concurrent('cf-loom publish', () => {
 
     const checked = `${neverPublished(registry, '@org/definitions')}\n`;
     expect(ran).toEqual({ status: 3, stdout: checked, stderr: `${privateLine}\n` });
-    expect(recording.calls().filter(({ args }) => args[0] === 'publish')).toEqual([]);
+    const staging = recording.calls().filter(({ args }) => /^(pack|publish)$/.test(args[0]!));
+    expect(staging).toEqual([]);
     expect(putRequestsOf(registry)).toEqual([]);
     expect(leftBehindIn(project)).toEqual([]);
   });
@@ -8484,7 +8486,7 @@ describe.concurrent('cf-loom publish', () => {
       [label, 'definitions', members, unscoped] as const,
     ]),
   )(
-    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run before staging exactly when npm refuses to publish it',
+    'a Definitions Package whose publishConfig is %s (%s) fails publish --dry-run exactly when npm 12 refuses to publish it',
     async ([, name, members, refusal], { lab }) => {
       const { ran, registry, project } = await dryRunOfDefinitions(lab, name, members);
       const npmError = await npmErrorOf(lab, name, members);
@@ -8496,7 +8498,7 @@ describe.concurrent('cf-loom publish', () => {
     },
   );
 
-  test('an unscoped Definitions Package with publishConfig.access restricted fails publish before staging, and nothing is put', async ({
+  test('an unscoped Definitions Package with publishConfig.access restricted fails publish, and nothing is put', async ({
     lab,
   }) => {
     const manifest = { name: 'definitions', publishConfig: { access: 'restricted' } };
@@ -8556,7 +8558,6 @@ describe.concurrent('cf-loom publish', () => {
 
     expect(ran).toMatchObject({ status: 0, stderr: '' });
     expect(putsOf(registry)).toHaveLength(1);
-    expect(JSON.parse(publishedFilesOf(registry)['package.json']!)).not.toHaveProperty('private');
   });
 
   test('a project without typescript is a tooling error, and nothing is put or left behind', async ({

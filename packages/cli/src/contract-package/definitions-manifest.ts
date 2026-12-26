@@ -5,7 +5,7 @@ import type { PackageFile } from './modules.ts';
 import { packagePaths } from './paths.ts';
 import { refusedFieldLinesOf } from './refused-fields.ts';
 
-/** A Definitions Package's package.json as published, or the lines saying why it cannot be, one per problem. */
+/** A Definitions Package's package.json as published, or the lines saying why it cannot be. */
 export type DefinitionsManifest =
   | { readonly kind: 'manifest'; readonly file: PackageFile }
   | { readonly kind: 'unpublishable'; readonly lines: readonly string[] };
@@ -35,10 +35,7 @@ type ToDeclare = { readonly packageName: PackageName } & Pick<Packaging, 'peerRa
  * A Definitions Package's own package.json as published: its version, its peers with `zod` and
  * `@cf-loom/contract` set to the ranges the CLI declares, and `cfLoom`, `snapshot.json`
  * in its `files`, and neither `publishConfig.tag` nor `packageExtensions`, which only the project
- * itself reads; refused when npm would refuse to publish it as it is (`private`, restricted access
- * for an unscoped package, `provenance` with a `provenance-file`), when its `publishConfig` sends
- * `npm publish` to a registry `npm view` does not read, or when it depends on a range that is no
- * registry range cf-loom keeps, a peer read after those two are set.
+ * itself reads; or the lines of the fields and of the first dependency range it is refused for.
  */
 export function definitionsManifestOf(
   source: Readonly<Record<string, unknown>>,

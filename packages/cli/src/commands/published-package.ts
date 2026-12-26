@@ -144,7 +144,7 @@ function stagedPackageOf(
 async function builtAndPublished(
   npm: NpmPlace,
   { mode, build, packing, tag, listing }: StagedPackage,
-): Promise<PublishedPackage['put']> {
+): Promise<Exclude<PublishedPackage['put'], Stopped>> {
   const built = await builtAs(build);
   if (built.kind === 'failed') {
     return built;

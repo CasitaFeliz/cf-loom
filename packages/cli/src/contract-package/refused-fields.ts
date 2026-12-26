@@ -8,11 +8,8 @@ const scopeRegistryKey = /@.*:registry$/i;
 const restrictedAccess: ReadonlySet<unknown> = new Set(['restricted', 'private']);
 
 /**
- * The lines saying why npm, or cf-loom's reading of the registry, refuses a Definitions Package's
- * package.json as published, read from that package.json alone, one per refused field in this
- * order: `private` set to a value npm reads as true; each `publishConfig` key that sends
- * `npm publish` to a registry `npm view` does not read; `publishConfig.access` `restricted` or
- * `private` on an unscoped package; `publishConfig.provenance` `true` with a `provenance-file`.
+ * The lines saying why a Definitions Package's package.json is not published as it stands, one per
+ * refused field, decided from that package.json alone, so a dry run and a publish agree.
  */
 export function refusedFieldLinesOf(
   manifest: Readonly<Record<string, unknown>>,
@@ -53,7 +50,7 @@ function accessLinesOf(publishConfig: unknown, { scope }: PackageName): readonly
   const access = ownOf(publishConfig, 'access');
   return scope === undefined && restrictedAccess.has(access)
     ? [
-        `package.json has publishConfig.access "${access}", which npm refuses for an unscoped package`,
+        `package.json has publishConfig.access "${access}", which npm 12 refuses for an unscoped package`,
       ]
     : [];
 }
@@ -61,7 +58,7 @@ function accessLinesOf(publishConfig: unknown, { scope }: PackageName): readonly
 function provenanceLinesOf(publishConfig: unknown): readonly string[] {
   return ownOf(publishConfig, 'provenance') === true && ownOf(publishConfig, 'provenance-file')
     ? [
-        "package.json's publishConfig sets provenance and provenance-file together, which npm refuses to publish",
+        "package.json's publishConfig sets provenance and provenance-file together, which npm 12 refuses to publish",
       ]
     : [];
 }
