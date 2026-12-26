@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { type Failure, failureLineOf } from '@cf-loom/contract/internal';
+import { oneLineOf } from '../loading/index.ts';
 import {
   type BuiltProject,
   type Committed,
@@ -7,6 +9,9 @@ import {
   type ProjectFailure,
   snapshotFile,
 } from '../project/index.ts';
+
+/** The package folder of the CLI, where its sources or its build sit, so a throw names the file in it. */
+const packageRoot = join(import.meta.dirname, '..', '..');
 
 /**
  * The exit statuses of the CLI's README: done, the check failed, a Breaking Change Approval is
@@ -44,6 +49,11 @@ export function checkFailed(lines: readonly string[]): Exit {
 /** A command that could not run: the configuration, a file it loads, or how it was called. */
 export function toolingError(message: string): Exit {
   return { status: 3, stdout: [], stderr: [message] };
+}
+
+/** The line of a throw, which is a bug of cf-loom. */
+export function crashedLineOf(thrown: unknown): string {
+  return `cf-loom failed: ${oneLineOf(thrown, packageRoot)}`;
 }
 
 /** A project that could not be built, as the command ends: its rules broken, or a tooling error. */

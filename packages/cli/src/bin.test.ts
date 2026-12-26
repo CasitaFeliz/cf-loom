@@ -1833,12 +1833,12 @@ function siteKindsIn(file: Node): Set<SiteKind> {
 }
 
 describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
-  test('every write to cf-loom’s streams is the CLI’s process’s, and every process.exit is bin.ts’s or the command process’s', () => {
+  test('every write to cf-loom’s streams is the CLI’s process’s, and every process.exit is bin.ts’s or that of a process of its own', () => {
     const sites = processSitesOf();
 
     expect(sites).toEqual({
       streams: ['src/supervision/supervisor.ts'],
-      exits: ['src/bin.ts', 'src/supervision/command-run.ts'],
+      exits: ['src/bin.ts', 'src/own-process/sending.ts'],
     });
   });
 
@@ -2099,7 +2099,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
 
     const [line] = ran.stderr.split('\n');
     expect(line).toMatch(
-      /^cf-loom failed: src\/supervision\/frames\.ts:\d+: boom in the supervisor$/,
+      /^cf-loom failed: src\/own-process\/frames\.ts:\d+: boom in the supervisor$/,
     );
     expect(ran.status).toBe(3);
     expect(ran.stderr).toBe(`${line}\n`);

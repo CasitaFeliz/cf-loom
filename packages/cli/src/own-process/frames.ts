@@ -1,6 +1,7 @@
 /**
- * A frame the command process sends the CLI's process: a finding's stdout text and its bytes,
- * kept unread unless the run ends early, or the end's status and the text of each stream.
+ * A frame a process that runs the project's code sends the one that started it: a finding's stdout
+ * text and its bytes, kept unread unless the run ends early, or the end's status and the text of
+ * each stream.
  */
 export type Frame =
   | { readonly kind: 'finding'; readonly text: Buffer; readonly finding: Buffer }
@@ -10,6 +11,12 @@ export type Frame =
       readonly stdout: Buffer;
       readonly stderr: Buffer;
     };
+
+/** The frame of a finding. */
+export type FoundFrame = Extract<Frame, { kind: 'finding' }>;
+
+/** The frame that ends a run. */
+export type End = Extract<Frame, { kind: 'end' }>;
 
 type FieldsOf<Fields, Value> = {
   [Field in keyof Fields]: Fields[Field] extends Value ? Field : never;
@@ -33,7 +40,7 @@ const layouts: { readonly [Kind in Frame['kind']]: Layout<Kind> } = {
 
 const kinds = Object.keys(layouts) as readonly Frame['kind'][];
 const lineFeed = 0x0a;
-const malformed = 'the command process sent bytes no frame begins with';
+const malformed = "the process that runs the project's code sent bytes no frame begins with";
 
 /** The bytes of a frame, its header line first. */
 export function bytesOf(frame: Frame): Buffer[] {
