@@ -47,3 +47,17 @@ A command process in a synchronous loop of the project's code never reads fd 3's
 ## The npm releases
 
 `engines.npm` of `@cf-loom/cli` is the range [Tested releases](../../ARCHITECTURE.md#tested-releases) gives for the npm releases the `cli-npm` job of [`.github/workflows/ci.yml`](../../.github/workflows/ci.yml) runs the package's tests on. The [README](README.md#configuration) quotes it in backticks, and `scripts/tested-releases.test.ts` compares the three. Every test of the package passes on each of those releases, with the real npm as the oracle: `check` and `publish` run no check of the npm on `PATH`, so an npm outside the range that prints another shape fails with a line naming the npm call and what it printed.
+
+## npm's settings
+
+npm's settings that say what may be installed are set aside for one call, as the
+[README](README.md#configuration) says; `registry/tarball.ts` holds the flags that do it. Two invariants hold, each with
+its test:
+
+- A published version is read under any value of those settings, from any source npm reads, on every npm that starts
+  with the flags, when the registry gives the version no publication time or one npm can read as a date.
+  `internal/registry.test.ts` checks it over every `allow-` setting the npm on `PATH` lists with `all` or `none` as its
+  default, `min-release-age` and `before`, each from each `.npmrc` and the environment.
+- No other npm call carries the flags. `install-settings.test.ts` checks it over the calls `check` and `publish` make,
+  on every npm release, so it also fails when a flag is dropped that only an npm CI does not run needs: npm 11.21.3
+  refuses the download under `allow-remote`, and 11.13.0 and 12.2.1 do not.
