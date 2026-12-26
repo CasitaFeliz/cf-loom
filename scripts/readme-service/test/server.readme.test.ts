@@ -11,6 +11,7 @@ beforeEach(() => {
 let opened: { close(): PromiseLike<unknown> } | undefined;
 
 afterEach(async () => {
+  vi.unstubAllGlobals();
   await opened?.close();
   opened = undefined;
 });
@@ -46,5 +47,39 @@ describe('the server README’s fastify', () => {
 
     expect(response.statusCode).toBe(404);
     expect(response.json()).toMatchObject({ error: 'Not Found' });
+  });
+});
+
+/** Asks the server README’s onServiceFault block to settle a payment, whose Handler calls payments-service through the global `fetch`. */
+async function settledWith(fetch: () => Promise<Response>) {
+  vi.stubGlobal('fetch', fetch);
+  const { http } = await import('../snippets/server-serving.ts');
+  const { logged } = await import('../src/service-code.ts');
+  const response = await http(new Request('http://test/payments/pay-1/settle', { method: 'POST' }));
+  return { status: response.status, logged };
+}
+
+describe('the server README’s onServiceFault', () => {
+  test('a Handler’s throw is logged with its Endpoint and what it threw', async () => {
+    const boom = new Error('boom');
+
+    const { status, logged } = await settledWith(() => Promise.reject(boom));
+
+    expect(status).toBe(500);
+    expect(logged).toEqual([
+      {
+        line: 'the Handler threw',
+        about: { kind: 'thrown', endpoint: 'settlePayment', guard: undefined, cause: boom },
+      },
+    ]);
+  });
+
+  test('a Fault a Handler returned is logged with its message', async () => {
+    const { status, logged } = await settledWith(async () => new Response(null, { status: 502 }));
+
+    expect(status).toBe(500);
+    expect(logged).toMatchObject([
+      { line: 'Internal error', about: { kind: 'returned', endpoint: 'settlePayment' } },
+    ]);
   });
 });

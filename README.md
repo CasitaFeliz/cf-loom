@@ -68,6 +68,7 @@ src/
 ├── readers.generated.ts                   the readers: Reader schemas of the Service's own Events and Commands, with the type of each recursive def, and in `readers` each Command's Message Version and Subscription paired with its Reader; regenerated, never edited
 ├── resources.ts                           the Service's Resources type and `Needs`
 └── main.ts                                starts messaging, builds the Resources, serves HTTP and consumes
+test/                                      the Service's tests, type-checked with `src/` (see Set up)
 .cf-loom/
 └── contract-package/                      the Contract Package cf-loom package writes; built, never edited
 cf-loom.config.ts                          optional: where the Handlers and the generated files sit

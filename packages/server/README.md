@@ -35,7 +35,7 @@ import handlers from './handlers.generated.ts';
 
 const running = await messaging(contract, jetstream({
   connect: () => connect({ servers: process.env.NATS_URL }),   // the Service's own transport and auth
-  prefix: process.env.BROKER_PREFIX,   // optional, e.g. one per environment
+  prefix: process.env.BROKER_PREFIX,   // e.g. one per environment; unset for none, since an empty one is refused
 }));
 const resources = {      // the Service's own
   orders: await ordersRepository(),
@@ -60,12 +60,33 @@ await running.consume(handlers, { resources });
 
 `serve()` checks the Service before the first request, so a Service assembled otherwise than its Contract says fails at startup, not inside a request. It throws, naming what it found, on a Root that is no Service's Contract; on a `maxBodyBytes` that is no limit; on an Endpoint that is not Retired whose Handler the map lacks (`endpoints.getOrder has no Handler in the Handler map: run cf-loom generate`), holds the Handler written for another declaration (`endpoints.getOrder holds the Handler written for createOrder`), one written for another copy of it (`endpoints.getOrder holds a Handler written for another copy of getOrder: is @cf-loom/contract or the Contract loaded twice?`), or a value `handle()` did not return (`endpoints.getOrder holds a value handle() did not return: wrap inside the implementation instead`); on a Guard such an Endpoint attaches without its Handler, worded the same; on a part that travels as text, an Endpoint's path params, query, headers or Success headers, a Rejection's headers or a Guard's demands, that any of `generate`'s text-part rules refuses: what it holds, its header names, params that are exactly the path's names, an enum whose values travel as one text, an enum value or example its part cannot carry, and one shape per header or query name. `serve` types the map against the Contract, `HandlerMapOf<typeof contract>` (see [Types](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/handlers/README.md#types) in the handlers README), so most of these fail the build first, and requires the Resources its Handlers take, refusing those left unspecified or unreadable (see [Resources](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/handlers/README.md#resources) in the handlers README); the startup check of the Contract is of what the types cannot state, the Service's assembly (a Handler written for another copy of the Contract type-checks, and so does a stale map) and every text part of the Contract's Endpoints, Guards and Rejections, judged by `generate`'s text-part rules, a Retired Endpoint's included. The rest of the Contract is read as its types declare it, so a Contract the types refuse is the Service's bug. A key the Contract does not name is refused only by the generated map's `satisfies`, never by `serve`'s type. A Retired Endpoint needs no Handler, and keys the Contract does not name are ignored, so a test can spread the map (see [Testing a Service's own code](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/handlers/README.md#testing-a-services-own-code) in the handlers README). Every response of a Deprecated Endpoint carries the `Deprecation` header, from the `deprecatedAt` its declaration states (see [Lifecycle](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/contract/README.md#lifecycle) in the contract README).
 
-How `serve` validates every Outcome before sending it is in [Validation](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/server/ARCHITECTURE.md#validation). `serve(contract, handlers, { onServiceFault })` calls `onServiceFault(fault, request)` with every Fault the Service's side produced and the web-standard `Request` it came from, `fault` a `ServedFault` naming its `declaration`, the Endpoint the request matched, with its `name`, and, when a GuardHandler produced it, its `guard`, the Guard:
+How `serve` validates every Outcome before sending it is in [Validation](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/server/ARCHITECTURE.md#validation). `serve(contract, handlers, { onServiceFault })` calls `onServiceFault(fault, request)` with every Fault the Service's side produced and the web-standard `Request` it came from, `fault` a `ServedFault` naming its `declaration`, the Endpoint the request matched, with its `name`, and, when a GuardHandler produced it, its `guard`, the Guard, and its `kind`, one of:
 
 - `returned`, a Fault the Handler returned, as `fault`; only its `committed`, `retryable` and `message` travel, and its `retryAfter` as `Retry-After`, never its `cause` or any field it adds;
 - `thrown`, a throw or a return that is no Outcome, with the error, or a `TypeError` naming what came back, as `cause`;
 - `invalid-outcome`, an Outcome that broke a constraint, or a Success header whose value cannot travel as HTTP field text, answered `INVALID_OUTCOME`, with the Issues;
 - `runtime-bug`, a Context or Qualifier `serve` built that breaks the Contract, answered as a Fault with `committed: 'no'`, with the Issues.
+
+```ts
+import { serve } from '@cf-loom/server';
+import handlers from '../src/handlers.generated.ts';
+
+const http = serve(contract, handlers, {
+  resources,
+  onServiceFault: (served) => {
+    const at = { kind: served.kind, endpoint: served.name, guard: served.guard?.name };
+    switch (served.kind) {
+      case 'returned':
+        return logger.error(served.fault.message, { ...at, cause: served.fault.cause });
+      case 'thrown':
+        return logger.error('the Handler threw', { ...at, cause: served.cause });
+      case 'invalid-outcome':
+      case 'runtime-bug':
+        return logger.error('the Contract was broken', { ...at, issues: served.issues });
+    }
+  },
+});
+```
 
 The Faults `serve` answers with a Reserved code and no Handler (see [Reserved code](https://github.com/CasitaFeliz/cf-loom/blob/main/CONTEXT.md#language) in CONTEXT.md), `RETIRED`, `NO_SUCH_ENDPOINT`, `METHOD_NOT_ALLOWED` and `BODY_TOO_LARGE`, never reach it; `onAnswered` counts them. Without an `onServiceFault`, what it would receive goes to the console, the first Issues one line each after `<name>[ <guard>]`, as the contract writes an Issue, listed as the invalid-input body's Issues are, then one line `<name>[ <guard>]: <count> more Issues` (`1 more Issue`) when any is left out (see [Rejections](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/contract/README.md#rejections) in the contract README), or the Fault's message, or `the Handler threw`, and its `cause` (see [Runtime](https://github.com/CasitaFeliz/cf-loom/blob/main/ARCHITECTURE.md#runtime) in the root ARCHITECTURE.md). What `messaging`'s `onServiceFault` receives is in [onServiceFault](https://github.com/CasitaFeliz/cf-loom/blob/main/packages/messaging/README.md#onservicefault) in the messaging README.
 
@@ -161,5 +182,5 @@ node --import zod/compile src/main.ts
 - `ServeOptions<Resources>`, `{ resources?, maxBodyBytes?: BodyLimit, fallback?, onServiceFault?, onAnswered? }`: what `serve` takes, always given, besides the Contract and the Handler map: the Resources its Handlers take, required exactly when some Handler takes any, and what is operational about serving; none of it is part of the Contract.
 - `fastifyServe`'s options: `ServeOptions` without `fallback`.
 - `BodyLimit`, `number | 'unlimited'`: what `maxBodyBytes` takes, a whole number of bytes from 0 or no limit.
-- `ServedFault`: what `onServiceFault` receives first, beside the `Request`, `{ declaration, name, guard? }` and `returned`, `thrown`, `invalid-outcome` or `runtime-bug`.
+- `ServedFault`: what `onServiceFault` receives first, beside the `Request`, `{ kind, declaration, name, guard? }`, its `kind` `returned`, `thrown`, `invalid-outcome` or `runtime-bug`, with what [Serving](#serving) says each carries.
 - `AnsweredRequest`, `{ method, endpoint?, path?, status, kind, code?, aborted, durationMs }`: what `onAnswered` receives first, beside the `Request`.
