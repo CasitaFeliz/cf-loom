@@ -3,6 +3,7 @@ import { cfLoomWith } from '../../test/cf-loom-run.ts';
 import { aContractProject, aProject, lines, removeProjects } from '../../test/cli-project.ts';
 import {
   aBuiltDefinitionsPackage,
+  anInstalledPackage,
   bothPackages,
   lockedFromDefs,
   originsOf,
@@ -11,6 +12,8 @@ import {
 import type { Registry } from '../../test/fake-registry.ts';
 import { loginTo } from '../../test/npm-environment.ts';
 import { type Lab, test } from '../../test/npm-lab.ts';
+import { everyWay } from '../../test/random-packages.ts';
+import { randomDefinitions } from '../../test/random-projects.ts';
 import { aVersion } from '../../test/served-version.ts';
 import { entriesOf } from '../../test/tarball.ts';
 
@@ -63,6 +66,27 @@ function publishedMessageOf({ published: [put] }: Registry): unknown {
 describe('cf-loom publish: what reaches the built entry of a Definitions Package', () => {
   test.for([
     [
+      'sets an environment variable the CLI was given',
+      "process.env['WHO'] = 'set';",
+      aModuleSaying('process.env.WHO'),
+      noFiles,
+      'given',
+    ],
+    [
+      'sets a global',
+      "Reflect.set(globalThis, 'WHO', 'set');",
+      aModuleSaying("globalThis.WHO ?? 'unset'"),
+      noFiles,
+      'unset',
+    ],
+    [
+      'changes the folder the process runs in',
+      "process.chdir('dist');",
+      aModuleSaying("process.cwd().endsWith('dist') ? 'moved' : 'stayed'"),
+      noFiles,
+      'stayed',
+    ],
+    [
       'adds an option Node starts processes with',
       "process.execArgv.push('--import', 'data:text/javascript,globalThis.WHO = 1');",
       aModuleSaying("globalThis.WHO === 1 ? 'set' : 'unset'"),
@@ -75,6 +99,16 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
       aModuleSaying("'said'"),
       noFiles,
       'said',
+    ],
+    [
+      'registers a resolve hook',
+      "process.getBuiltinModule('node:module').registerHooks({ resolve: (name, context, next) => next(name === 'x' ? 'y' : name, context) });",
+      aModuleSaying('who', "import { who } from 'x';"),
+      {
+        ...anInstalledPackage('x', 'module', "export const who = 'x';"),
+        ...anInstalledPackage('y', 'module', "export const who = 'y';"),
+      },
+      'x',
     ],
   ] as const)(
     'a configuration that %s changes nothing of what is generated and published',
@@ -130,4 +164,17 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
       expect(ran).toMatchObject({ status: 0, stderr: '' });
     },
   );
+
+  test('random packages: the built entry declares what the source does, whichever modules each takes from', async ({
+    lab,
+  }) => {
+    const { files, origins, declarers, drawn } = randomDefinitions(3, config);
+
+    const { project, generated, ran } = await generatedAndPublished(lab, files, declarers);
+
+    expect(generated).toMatchObject({ status: 0, stderr: '' });
+    expect(originsOf(project)).toEqual(origins);
+    expect(ran).toMatchObject({ status: 0, stderr: '' });
+    expect([...drawn].sort()).toEqual(everyWay);
+  });
 });
