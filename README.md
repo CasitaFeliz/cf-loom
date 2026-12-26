@@ -103,7 +103,7 @@ cf-loom's packages run on a Node in `^24.16.0 || ^26.15.0`, a caret at each rele
 | Tests of a Consumer | `@cf-loom/testing` as a devDependency |
 | A Definitions Package | `@cf-loom/contract` and `zod` as `peerDependencies` too (see [Definitions Packages](packages/contract/README.md#definitions-packages)) |
 
-Use TypeScript `~7.0.2`, the release cf-loom is built and tested with. `publish` builds a Service's Contract Package with the `tsc` of the `typescript` installed in the project. Relative imports name the `.ts` file, which `tsc` accepts only with `allowImportingTsExtensions` (it reports TS5097 on each import otherwise), and a Service needs `@types/node` named in `types`, which defaults to none. `init` writes no `tsconfig.json`; this one type-checks a Service that Node runs from source:
+Use TypeScript `~7.1.2`, the release cf-loom is built and tested with. `publish` builds a Service's Contract Package with the `tsc` of the `typescript` installed in the project. Relative imports name the `.ts` file, which `tsc` accepts only with `allowImportingTsExtensions` (it reports TS5097 on each import otherwise), and a Service needs `@types/node` named in `types`, which defaults to none. `init` writes no `tsconfig.json`; this one type-checks a Service that Node runs from source:
 
 ```json
 {

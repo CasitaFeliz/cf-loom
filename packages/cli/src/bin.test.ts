@@ -17,14 +17,14 @@ import { dirname, join, relative } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { decodeSnapshot, publishedSnapshotOf, zodPeerRange } from '@cf-loom/contract/internal';
-import type { Node } from 'typescript/unstable/ast';
+import type { Node } from 'typescript/ast';
 import {
   isIdentifier,
   isImportDeclaration,
   isPropertyAccessExpression,
   isStringLiteral,
-} from 'typescript/unstable/ast/is';
-import { API } from 'typescript/unstable/sync';
+} from 'typescript/ast/is';
+import { API } from 'typescript/sync';
 import { afterEach, describe, expect } from 'vitest';
 import { lineBreaks } from '../../contract/test/line-breaks.ts';
 import { canonicalTextOf } from '../test/canonical-text.ts';
@@ -1777,7 +1777,9 @@ function processSitesOf(): Record<SiteKind, string[]> {
   const api = new API({});
   try {
     const config = join(cliDir, 'tsconfig.build.json');
-    const program = api.updateSnapshot({ openProjects: [config] }).getProject(config)?.program;
+    const program = api
+      .createSnapshot({ openProjects: [config] })
+      .getConfiguredProject(config)?.program;
     const sites: Record<SiteKind, string[]> = { streams: [], exits: [] };
     const sources = (program?.getSourceFileNames() ?? []).filter((path) =>
       path.startsWith(join(cliDir, 'src')),

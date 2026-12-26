@@ -1,6 +1,7 @@
 import { globSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { API, DiagnosticCategory, type Program, type Snapshot } from 'typescript/unstable/sync';
+import { type FileSystemCallbacks, serverFS } from 'typescript/fs';
+import { API, DiagnosticCategory, type Program, type Snapshot } from 'typescript/sync';
 
 const directiveLine = /^[ \t]*\/\/\/?[ \t]*@ts-expect-error\b(?:[ \t]+(TS\d+)\b)?/;
 const projectPatterns = [
@@ -47,10 +48,18 @@ function isOwnSource(path: string): boolean {
   return path.endsWith('.ts') && !path.endsWith('.d.ts') && !path.includes('/node_modules/');
 }
 
-/** What `tsc` is given to read in place of a source: `undefined` leaves the file to the disk. */
-function neutralizedSource(path: string): string | undefined {
-  return isOwnSource(path) ? withoutDirectives(readFileSync(path, 'utf8')) : undefined;
-}
+/** The disk as `tsc` is given to read it: each of the project's own sources without its directives. */
+const neutralizedFiles: FileSystemCallbacks = {
+  directoryExists: serverFS.useOS,
+  fileExists: serverFS.useOS,
+  getAccessibleEntries: serverFS.useOS,
+  readFile: (path) =>
+    isOwnSource(path) ? withoutDirectives(readFileSync(path, 'utf8')) : serverFS.useOS,
+  realpath: serverFS.useOS,
+  stat: serverFS.useOS,
+  writeFile: serverFS.useOS,
+  removeFile: serverFS.useOS,
+};
 
 /** The file at `path` read for its directives, or `undefined` when it holds none. */
 function sourceWithDirectives(path: string): Source | undefined {
@@ -110,7 +119,7 @@ function problemsInFile(program: Program, source: Source): ExpectErrorProblem[] 
 }
 
 function problemsInProject(snapshot: Snapshot, configPath: string): ExpectErrorProblem[] {
-  const project = snapshot.getProject(configPath);
+  const project = snapshot.getConfiguredProject(configPath);
   if (project === undefined) {
     throw new Error(`${configPath} is not a TypeScript project.`);
   }
@@ -136,9 +145,9 @@ function problemsInProject(snapshot: Snapshot, configPath: string): ExpectErrorP
  * not read, and neither is one in a string that a test compiles when it runs.
  */
 export function expectErrorProblems(configPaths: readonly string[]): ExpectErrorProblem[] {
-  const api = new API({ fs: { readFile: neutralizedSource } });
+  const api = new API({ fs: neutralizedFiles });
   try {
-    const snapshot = api.updateSnapshot({ openProjects: [...configPaths] });
+    const snapshot = api.createSnapshot({ openProjects: [...configPaths] });
     const problems = new Map<string, ExpectErrorProblem>();
     for (const configPath of configPaths) {
       for (const problem of problemsInProject(snapshot, configPath)) {
