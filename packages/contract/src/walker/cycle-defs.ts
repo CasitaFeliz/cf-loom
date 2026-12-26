@@ -25,8 +25,8 @@ import {
 } from './walked.ts';
 
 /**
- * An id names a cycle, so on a schema that lies on none one the walk accepts is refused, unless the
- * walk refused a schema inside for its depth and did not see all it reaches. Off a cycle, what a
+ * An id names a cycle, so an id the walk accepts is refused on a schema that lies on none, unless
+ * the walk refused a schema inside for its depth and did not see all it reaches. Off a cycle, what a
  * schema with an id holds does not depend on where it is met, so its answer serves every later use.
  */
 export function offCycle(state: State, entered: Entered, node: Walked): Walked {
