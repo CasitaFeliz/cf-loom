@@ -12,7 +12,12 @@ export type { DecimalDigits } from './decimal-digits.ts';
 export { decimalDigitsOf } from './decimal-digits.ts';
 export type { DefGraph, ReachedDefs, ResolvedRef } from './def-graph.ts';
 export { defGraphOf } from './def-graph.ts';
-export type { DefStanding } from './def-standings.ts';
+export {
+  type DefStanding,
+  type DefStandings,
+  filedDeclarationOf,
+  standingOf,
+} from './def-standings.ts';
 export type { Catchalls, Def, DefTypes, PipeRefusals, RefusalKey } from './def-types.ts';
 export { isSchema } from './def-types.ts';
 export { formatOptionKeysOf, isFormatOptionValue } from './format-options.ts';

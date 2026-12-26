@@ -1,5 +1,5 @@
 import type * as core from 'zod/v4/core';
-import { type DefStanding, defStandingsOf, type IdReach } from './def-standings.ts';
+import { type DefStandings, defStandingsOf, type IdReach } from './def-standings.ts';
 import { isSchema } from './def-types.ts';
 import { walkedBy } from './drive.ts';
 import { walkField } from './fields.ts';
@@ -43,7 +43,7 @@ export type WalkedSchemas = {
   /** The remembered schema each refusal was raised inside, so the fold tells it where that schema is reached. */
   readonly memoOf: ReadonlyMap<NotAllowed, Memo>;
   /** The standing of each schema with an id, which the lines at its `defs.<id>` are filed and attributed by. */
-  readonly defStandings: ReadonlyMap<core.$ZodType, DefStanding>;
+  readonly defStandings: DefStandings;
 };
 
 /** Every schema of a Snapshot walked, where the walk first met each schema, and the compositions it built. */

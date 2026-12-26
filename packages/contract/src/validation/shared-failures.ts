@@ -1,19 +1,26 @@
-import type { $ZodType } from 'zod/v4/core';
 import {
   byCodePoint,
   type DefStanding,
+  type DefStandings,
+  filedDeclarationOf,
   type Memo,
   type NotAllowed,
   siteTextOf,
+  standingOf,
   stepListOf,
 } from '../walker/index.ts';
 import type { NotAllowedFailure } from './failures.ts';
 import { type ToldAt, toldAtOf } from './told-at.ts';
 
-/** A refusal told where the author reads it, every site that reaches it, and its schema's standing at a `defs.<id>`. */
-type Told = ToldAt & { readonly refusal: NotAllowed; readonly standing: DefStanding | undefined };
-
-type DefStandings = ReadonlyMap<$ZodType, DefStanding>;
+/**
+ * A refusal told where the author reads it, every site that reaches it, the declaration it is
+ * filed in and its schema's standing at a `defs.<id>`.
+ */
+type Told = ToldAt & {
+  readonly refusal: NotAllowed;
+  readonly declaration: unknown;
+  readonly standing: DefStanding | undefined;
+};
 
 /**
  * What the walk refused, as one line for each construct of each schema: at its `defs.<id>` for
@@ -52,9 +59,8 @@ function toldOf(
   if (placed === undefined) {
     throw new Error('A refusal is told at no place: a bug.');
   }
-  const { anchor } = placed.at;
-  const standing = anchor === undefined ? undefined : standings.get(anchor);
-  return { ...placed, refusal, standing };
+  const declaration = filedDeclarationOf(placed.at, standings);
+  return { ...placed, refusal, declaration, standing: standingOf(placed.at, standings) };
 }
 
 /** The items grouped by two keys, the groups in the order each was first met. */
@@ -102,7 +108,7 @@ function byPlace(left: Told, right: Told): number {
   return left.rank - right.rank || (left.standing?.rank ?? 0) - (right.standing?.rank ?? 0);
 }
 
-function failureOf({ refusal, at, sites, standing }: Told): NotAllowedFailure {
+function failureOf({ refusal, at, sites, declaration, standing }: Told): NotAllowedFailure {
   const { construct, instead, origin } = refusal;
   return {
     kind: 'not-allowed',
@@ -110,7 +116,7 @@ function failureOf({ refusal, at, sites, standing }: Told): NotAllowedFailure {
     steps: stepListOf(at.steps),
     construct,
     ...(instead !== undefined && { instead }),
-    declaration: standing === undefined ? at.declaration : standing.declaration,
+    declaration,
     alsoIn: [...sites]
       .filter(([text]) => text !== siteTextOf(at.site))
       .sort(([left], [right]) => byCodePoint(left, right))

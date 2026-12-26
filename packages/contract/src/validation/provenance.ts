@@ -1,6 +1,11 @@
-import type * as core from 'zod/v4/core';
 import { joinedOf, type Token, wordOf } from '../lines/index.ts';
-import type { DefStanding, MeetingWalk, Origin, OriginOf, Place } from '../walker/index.ts';
+import {
+  filedDeclarationOf,
+  type MeetingWalk,
+  type Origin,
+  type OriginOf,
+  type Place,
+} from '../walker/index.ts';
 import type { Declarations } from '../written/index.ts';
 import { exportNamesOf } from './export-names.ts';
 import { type DeclarationFailure, failure } from './failures.ts';
@@ -129,17 +134,14 @@ export function provenanceFailures(
   const declared: { readonly at: Place; readonly declaration: unknown }[] = [
     ...guards.map(({ at, guard }) => ({ at, declaration: guard })),
     ...codes.map(({ at, rejections: [first] }) => ({ at, declaration: first.rejection })),
-    ...[...met].map(([schema, at]) => ({ at: filedBy(at, defStandings), declaration: schema })),
+    ...[...met].map(([schema, at]) => ({
+      at: { ...at, declaration: filedDeclarationOf(at, defStandings) },
+      declaration: schema,
+    })),
   ];
   return declared
     .map(({ at, declaration }) => failureAt(at, definitionsPackageOf(packages, declaration)))
     .filter(isFailure);
-}
-
-/** The place as the line it gives is filed: at a `defs.<id>`, in its schema's standing declaration. */
-function filedBy(at: Place, standings: ReadonlyMap<core.$ZodType, DefStanding>): Place {
-  const standing = at.anchor === undefined ? undefined : standings.get(at.anchor);
-  return standing === undefined ? at : { ...at, declaration: standing.declaration };
 }
 
 /** The failure a declaration's provenance is, when no one Definitions Package can be named for it. */

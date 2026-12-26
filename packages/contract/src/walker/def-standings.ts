@@ -1,6 +1,6 @@
 import type * as core from 'zod/v4/core';
 import { byCodePoint } from './canonical-json.ts';
-import { siteTextOf } from './location.ts';
+import { type Place, siteTextOf } from './location.ts';
 import type { Origin } from './nodes.ts';
 import type { Reached } from './walked.ts';
 
@@ -17,6 +17,20 @@ export type DefStanding = {
   readonly rank: number;
 };
 
+/** The standing of each schema with its own id, of one walk. */
+export type DefStandings = ReadonlyMap<core.$ZodType, DefStanding>;
+
+/** The standing a place takes: that of its schema at a `defs.<id>`, none elsewhere. */
+export function standingOf({ anchor }: Place, standings: DefStandings): DefStanding | undefined {
+  return anchor === undefined ? undefined : standings.get(anchor);
+}
+
+/** The declaration a line at a place is filed in: at a `defs.<id>` its schema's standing one, else the place's own. */
+export function filedDeclarationOf(at: Place, standings: DefStandings): unknown {
+  const standing = standingOf(at, standings);
+  return standing === undefined ? at.declaration : standing.declaration;
+}
+
 /** The reaches made inside each schema with an id, of whichever schema. */
 type Held = ReadonlyMap<core.$ZodType, readonly IdReach[]>;
 
@@ -28,9 +42,7 @@ type Source<Value> = {
 };
 
 /** The standing of each schema with its own id, from every place the walk reached it. */
-export function defStandingsOf(
-  reaches: readonly IdReach[],
-): ReadonlyMap<core.$ZodType, DefStanding> {
+export function defStandingsOf(reaches: readonly IdReach[]): DefStandings {
   const held = heldOf(reaches);
   const declarations = declarationsOf(reaches, held);
   const origins = originsOf(reaches, held);
