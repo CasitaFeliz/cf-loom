@@ -684,6 +684,18 @@ describe('failure lines: what a schema with an id refuses of itself', () => {
     },
   );
 
+  test('a nodeless cycle held by a cycle no id names is told at its def', () => {
+    const loop: z.ZodType = z.lazy(() => z.union([loop, z.string()])).meta({ id: 'loop' });
+    const cycle = unnamed({ n: loop });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { f: cycle })]));
+
+    expect([...lines].sort()).toEqual([
+      `defs.loop ${nodeless}`,
+      `endpoints.GET /a (alpha) success.body.f.next[] ${unnamedCycle}`,
+    ]);
+  });
+
   test('an id on a field’s .optional() is told at its field’s place', () => {
     const field = z.string().optional().meta({ id: 'note' });
 
@@ -888,6 +900,38 @@ describe('failure lines: the file and the package of what sits at a def', () => 
     },
   );
 
+  test.for([
+    ['aa', 'zz'],
+    ['zz', 'aa'],
+  ] as const)(
+    'a def two exports hold names the first in code point order, with %s listed first',
+    (order) => {
+      const inner = looped('inner', { at: z.date() });
+      const exported = { aa: z.object({ i: inner }), zz: z.object({ i: inner }) };
+      const installed = anInstalledPackage(defineDefinitions({}), exported);
+      const body = Object.fromEntries(order.map((name) => [name, exported[name]]));
+
+      const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', body)]), {
+        packages: [installed],
+      });
+
+      expect(lines).toEqual([`defs.inner at ${date} (declared in @org/definitions@4.2.0#aa)`]);
+    },
+  );
+
+  test('a def held under an export inside a def that holds another names the nearer export', () => {
+    const inner = looped('inner', { at: z.date() });
+    const near = z.object({ i: inner });
+    const far = z.object({ d: looped('outer', { n: near }) });
+    const installed = anInstalledPackage(defineDefinitions({}), { aFar: far, near });
+
+    const lines = linesOf(serviceWith([anEndpoint('alpha', 'GET /a', { f: far })]), {
+      packages: [installed],
+    });
+
+    expect(lines).toEqual([`defs.inner at ${date} (declared in @org/definitions@4.2.0#near)`]);
+  });
+
   test('a def a package exports names its own export', () => {
     const inner = looped('inner', { at: z.date() });
     const wrapper = z.object({ i: inner });
@@ -898,6 +942,25 @@ describe('failure lines: the file and the package of what sits at a def', () => 
     });
 
     expect(lines).toEqual([`defs.inner at ${date} (declared in @org/definitions@4.2.0#inner)`]);
+  });
+
+  test('the line of a def two packages export is filed in the first declaration that reaches it', () => {
+    const def = looped('dd', {});
+    const one = anInstalledPackage(defineDefinitions({}), { def });
+    const two = anInstalledPackage(defineDefinitions({}), { def }, { packageName: '@org/two' });
+    const later = anEndpoint('zed', 'GET /z', { t: def });
+    const earlier = anEndpoint('alpha', 'GET /a', { t: def });
+    const root = serviceWith([later, earlier]);
+
+    const validated = validateRoot(root, aRootPackage(root, { packages: [one, two] }));
+
+    const failures = validated.kind === 'invalid' ? validated.failures : [];
+    expect(failures.map(failureLineOf)).toEqual([
+      expect.stringMatching(/^defs\.dd definitions-ambiguous: /),
+    ]);
+    expect(failures.map((failure) => 'declaration' in failure && failure.declaration)).toEqual([
+      earlier,
+    ]);
   });
 
   test('a def two packages export is told at the def, with what a schema inside it holds', () => {
