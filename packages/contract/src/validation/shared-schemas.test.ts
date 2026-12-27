@@ -978,7 +978,7 @@ describe('failure lines: the file and the package of what sits at a def', () => 
     });
 
     const ambiguous =
-      'definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/two, and neither imports it from the other';
+      'definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/two, and their imports do not tell which one declares it';
     expect(lines).toEqual([`defs.dd ${ambiguous}`, `defs.dd h ${ambiguous}`]);
   });
 });

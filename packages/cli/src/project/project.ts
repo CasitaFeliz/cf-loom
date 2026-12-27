@@ -33,11 +33,14 @@ export type Project = {
   readonly rootExports: Readonly<Record<string, unknown>>;
   /** Where the Root file sits, relative to the project, as messages name it. */
   readonly rootFile: string;
-  /** Every Definitions Package the Root's import reached, as Node resolved it, named by its package.json or not. */
+  /** Every Definitions Package among the modules `imported` lists, named by its package.json or not. */
   readonly packages: readonly ImportedDefinitions[];
-  /** Every Contract Package the Root's import reached, as Node resolved it, named by its package.json or not. */
+  /** Every Contract Package among the modules `imported` lists, named by its package.json or not. */
   readonly contractPackages: readonly ImportedContractPackage[];
-  /** Every module of a package the Root's import reached, as Node resolved it. */
+  /**
+   * Every module of another package that Node resolved while the Root was imported or its modules
+   * read, and that has a value to read.
+   */
   readonly imported: readonly ImportedPackage[];
 };
 
@@ -57,21 +60,26 @@ export type DeclaredRoot = Pick<
 export type ReadProject = { readonly kind: 'read'; readonly project: Project } | Tooling;
 
 /**
- * Reads the project in `directory`: its package.json, its configuration, its Root and the
- * Definitions Packages its import reached, as installed; each failure is a tooling error.
+ * Reads the project in `directory`: its package.json, its Root with the packages its import
+ * reached, as installed, and its configuration, which loads after the Root since what loads first
+ * can hide what a package imports; each failure is a tooling error.
  */
 export async function projectOf(directory: string): Promise<ReadProject> {
   const projectPackage = projectPackageOf(directory);
   if (projectPackage.kind === 'failed') {
     return tooling(projectPackage.message);
   }
+  const loaded = await loadRoot(directory);
+  if (loaded.kind === 'failed') {
+    return tooling(loaded.message);
+  }
   const config = await loadConfig(directory);
   if (config.kind === 'failed') {
     return tooling(config.message);
   }
-  const loaded = await loadedRootOf(directory, config.config.layout);
-  if (loaded.kind === 'failed') {
-    return tooling(loaded.message);
+  const refusal = layoutRefusalOf(config.config.layout, loaded.root.kind);
+  if (refusal !== undefined) {
+    return tooling(refusal);
   }
   const { packageName, manifest } = projectPackage;
   const declaring = declaredRootOf(loaded, { directory, packageName });
@@ -110,19 +118,6 @@ export function declaredRootOf(
     contractPackages,
   };
   return { kind: 'declared', declared };
-}
-
-/** The project's Root, unless its configuration sets a `layout` a Root without Handlers refuses. */
-async function loadedRootOf(
-  directory: string,
-  layout: ServiceLayout | undefined,
-): Promise<LoadedRoot> {
-  const loaded = await loadRoot(directory);
-  if (loaded.kind === 'failed') {
-    return loaded;
-  }
-  const refusal = layoutRefusalOf(layout, loaded.root.kind);
-  return refusal === undefined ? loaded : { kind: 'failed', message: refusal };
 }
 
 /** The line refusing a `layout` in the configuration of a Root that has no Handlers. */

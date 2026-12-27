@@ -1,53 +1,39 @@
 import type { Built } from '../building/index.ts';
 import { failed } from '../child-process/index.ts';
-import { type InstalledPackage, installedRootOf } from '../loading/index.ts';
-import {
-  type BuiltProject,
-  declaredOf,
-  declaredRootOf,
-  type Project,
-  snapshotFile,
-} from '../project/index.ts';
+import type { InstalledPackage } from '../loading/index.ts';
+import { ranInOwnProcess } from '../own-process/index.ts';
+import type { BuiltProject } from '../project/index.ts';
+import { builtEntryProcessPath, staleLineOf } from './built-entry-process.ts';
 
-/** A Definitions Package staged as an installed one, and the declared Snapshot its built entry must have. */
+/** The folder the CLI started in, a Definitions Package staged as an installed one, and the declared Snapshot its built entry must have. */
 export type EntryToCheck = {
-  readonly project: Pick<Project, 'packageName'>;
+  readonly directory: string;
   readonly staged: InstalledPackage;
-  readonly declared: Pick<BuiltProject, 'text'>;
+  readonly declared: Pick<BuiltProject, 'bytes'>;
 };
 
 /**
- * Imports a staged Definitions Package as a Service that installed it imports it, and requires
- * the Snapshot its built entry declares to be the committed one, so a build that is stale, or
- * that no Service could import, is never published.
+ * Imports a staged Definitions Package as a Service that installed it imports it, in a process of
+ * its own that starts where and as the CLI did, and requires the Snapshot its built entry declares
+ * to be the committed one, so a build that is stale, or that no Service could import, is never
+ * published.
  */
-export async function checkedEntryOf({ project, staged, declared }: EntryToCheck): Promise<Built> {
-  const { packageName } = staged;
-  const loaded = await installedRootOf(staged);
-  if (loaded.kind === 'failed') {
-    return notImportable(packageName, loaded.message);
+export async function checkedEntryOf({
+  directory,
+  staged,
+  declared,
+}: EntryToCheck): Promise<Built> {
+  const { staging, folder, packageName } = staged;
+  const ran = await ranInOwnProcess(
+    { path: builtEntryProcessPath, args: [staging, folder, packageName], cwd: directory },
+    () => undefined,
+  );
+  if (ran.kind === 'stopped') {
+    return failed(ran.line);
   }
-  const directory = staged.staging;
-  const root = declaredRootOf(loaded, { directory, packageName: project.packageName });
-  if (root.kind === 'tooling') {
-    return notImportable(packageName, root.message);
+  const { status, stdout, stderr } = ran.end;
+  if (status !== 0) {
+    return failed(stderr.toString());
   }
-  const entry = declaredOf(root.declared);
-  switch (entry.kind) {
-    case 'tooling':
-      return notImportable(packageName, entry.message);
-    case 'invalid':
-      return stale(packageName);
-    case 'declared':
-      return entry.text === declared.text ? { kind: 'built' } : stale(packageName);
-  }
-}
-
-function notImportable(name: string, reason: string): Built {
-  return failed(`${name} cannot be imported as installed: ${reason}: build, then publish`);
-}
-
-function stale(name: string): Built {
-  const line = `${name}'s built files are not what ${snapshotFile} describes: build, then publish`;
-  return failed(line);
+  return stdout.equals(declared.bytes) ? { kind: 'built' } : failed(staleLineOf(packageName));
 }

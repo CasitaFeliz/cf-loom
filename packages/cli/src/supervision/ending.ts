@@ -1,22 +1,17 @@
 import { deserialize } from 'node:v8';
-import type { SpawnedEnded } from '../child-process/index.ts';
 import {
   calledOf,
-  crashedExitOf,
+  crashedLineOf,
   type Exit,
-  endedExitOf,
   type Finding,
   type Output,
   type Parsed,
   printedExitOf,
   reportedExitOf,
   textOf,
+  toolingError,
 } from '../commands/index.ts';
-import type { Frame } from './frames.ts';
-import { commandProcessLabel } from './label.ts';
-
-/** The frame that ends a run: its status and the text of each stream. */
-export type End = Extract<Frame, { kind: 'end' }>;
+import type { End } from '../own-process/index.ts';
 
 /** The end of an Exit as the CLI prints it. */
 export function endFrameOf(exit: Exit): End {
@@ -25,13 +20,9 @@ export function endFrameOf(exit: Exit): End {
   return { kind: 'end', status: exit.status, stdout, stderr };
 }
 
-/** The end the CLI's process writes for a run that ended before the command did, joined with the findings it kept. */
-export function endedEndOf(
-  args: readonly string[],
-  found: readonly Buffer[],
-  ended: SpawnedEnded,
-): End {
-  return joinedEndOf(args, found, endedExitOf(ended, commandProcessLabel));
+/** The end the CLI's process writes for a run that ended before the command did, which the line says, joined with the findings it kept. */
+export function stoppedEndOf(args: readonly string[], found: readonly Buffer[], line: string): End {
+  return joinedEndOf(args, found, toolingError(line));
 }
 
 /** The end the CLI's process writes for a throw of its own, joined with the findings it kept. */
@@ -40,7 +31,7 @@ export function crashedEndOf(
   found: readonly Buffer[],
   thrown: unknown,
 ): End {
-  return joinedEndOf(args, found, crashedExitOf(thrown));
+  return joinedEndOf(args, found, toolingError(crashedLineOf(thrown)));
 }
 
 function joinedEndOf(args: readonly string[], found: readonly Buffer[], exit: Exit): End {

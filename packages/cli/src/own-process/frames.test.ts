@@ -124,7 +124,7 @@ function aRoundTrip(next: () => number, drawn: number) {
   return { isSame, covered };
 }
 
-describe('the frames the command process sends', () => {
+describe('the frames a process that runs the project’s code sends', () => {
   test('every sequence of frames reads back as written, whatever chunks it arrives in', () => {
     const next = seededNext(657);
     const covered = new Set<string>();
@@ -173,7 +173,7 @@ describe('the frames the command process sends', () => {
 
     const reading = () => reader(Buffer.from(header));
 
-    expect(reading).toThrow('the command process sent bytes no frame begins with');
+    expect(reading).toThrow('fd 3 holds bytes no frame begins with');
   });
 
   test('a frame cut short is never read', () => {

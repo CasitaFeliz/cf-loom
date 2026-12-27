@@ -1,12 +1,10 @@
-import { join } from 'node:path';
 import { brokerPrefixRule, isBrokerPrefix } from '@cf-loom/contract/internal';
 import { isAsyncApiBroker } from '../asyncapi/index.ts';
-import type { SpawnedEnded } from '../child-process/index.ts';
-import { isRootKind, oneLineOf } from '../loading/index.ts';
+import { isRootKind } from '../loading/index.ts';
 import { asyncApiCommand } from './asyncapi.ts';
 import { brokerPlanCommand } from './broker-plan.ts';
 import { check } from './check.ts';
-import { type Exit, toolingError } from './exit.ts';
+import type { Exit } from './exit.ts';
 import { generate } from './generate.ts';
 import { init } from './init.ts';
 import { openApiCommand } from './openapi.ts';
@@ -16,9 +14,6 @@ import { publish } from './publish.ts';
 import type { Run } from './run.ts';
 import { helpExitOf, usageError, versionExit } from './usage.ts';
 import { verify } from './verify.ts';
-
-/** The package folder of the CLI, where its sources or its build sit, so a throw names the file in it. */
-const packageRoot = join(import.meta.dirname, '..', '..');
 
 /** How the CLI was called: the command and its arguments, and the options it was given. */
 export type Called = {
@@ -34,29 +29,6 @@ export type Called = {
   readonly help: boolean;
   readonly version: boolean;
 };
-
-/** A throw, which is a bug of cf-loom, as the tooling error that says so. */
-export function crashedExitOf(thrown: unknown): Exit {
-  return toolingError(`cf-loom failed: ${oneLineOf(thrown, packageRoot)}`);
-}
-
-/** What the project's code may have done to end a run, which its exit status alone does not tell apart. */
-const endingCauses =
-  'a file cf-loom loads, or one it imports, calls process.exit, throws or rejects where nothing catches it, or awaits what never settles';
-
-/** The tooling error of a run whose command process, which the label names, ended before the command did. */
-export function endedExitOf(ended: SpawnedEnded, label: string): Exit {
-  switch (ended.kind) {
-    case 'status':
-      return toolingError(
-        `The project's code ended the run with exit status ${ended.status}: ${endingCauses}`,
-      );
-    case 'failed':
-      return toolingError(ended.message);
-    case 'unrunnable':
-      return toolingError(`${label} cannot be run: ${ended.reason}`);
-  }
-}
 
 /** Runs the command the arguments name where and when the CLI runs. */
 export async function runCommand(called: Called, run: Run): Promise<Exit> {

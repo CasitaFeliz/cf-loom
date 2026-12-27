@@ -29,6 +29,12 @@ import { afterEach, describe, expect } from 'vitest';
 import { lineBreaks } from '../../contract/test/line-breaks.ts';
 import { canonicalTextOf } from '../test/canonical-text.ts';
 import { bin, cfLoomWith } from '../test/cf-loom-run.ts';
+import {
+  aBuiltDefinitions,
+  aDefinitionsModule,
+  anInstalledPackage,
+  aPackageOfCode,
+} from '../test/declaring-packages.ts';
 import { type Registry, type RegistryOptions, tarballPathOf } from '../test/fake-registry.ts';
 import { defaultLoginTo, loginTo, token } from '../test/npm-environment.ts';
 import { type Lab, test } from '../test/npm-lab.ts';
@@ -1731,14 +1737,6 @@ function appended(project: string, path: string, code: string): void {
   edit(project, path, (text) => `${text}${code}\n`);
 }
 
-/** A package under the project's node_modules whose entry is the code given, CommonJS or an ES module. */
-function aDependency(name: string, type: 'commonjs' | 'module', code: string): Files {
-  return {
-    [`node_modules/${name}/package.json`]: JSON.stringify({ name, type, main: 'index.js' }),
-    [`node_modules/${name}/index.js`]: code,
-  };
-}
-
 /** Where the project's code can sit: every file cf-loom loads, and what they import. */
 const sites = {
   'cf-loom.config.ts': (project: string, code: string) =>
@@ -1749,11 +1747,11 @@ const sites = {
   'a file under src/contract/ the Root does not import': (project: string, code: string) =>
     write(project, { 'src/contract/unlisted.ts': code }),
   'a CommonJS dependency': (project: string, code: string) => {
-    write(project, aDependency('loud-cjs', 'commonjs', code));
+    write(project, aPackageOfCode('loud-cjs', 'commonjs', code));
     appended(project, 'src/contract/index.ts', "import 'loud-cjs';");
   },
   'an ES dependency': (project: string, code: string) => {
-    write(project, aDependency('loud-esm', 'module', code));
+    write(project, aPackageOfCode('loud-esm', 'module', code));
     appended(project, 'src/contract/index.ts', "import 'loud-esm';");
   },
 } as const;
@@ -1833,12 +1831,12 @@ function siteKindsIn(file: Node): Set<SiteKind> {
 }
 
 describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
-  test('every write to cf-loom’s streams is the CLI’s process’s, and every process.exit is bin.ts’s or the command process’s', () => {
+  test('every write to cf-loom’s streams is the CLI’s process’s, and every process.exit is bin.ts’s or that of a process of its own', () => {
     const sites = processSitesOf();
 
     expect(sites).toEqual({
       streams: ['src/supervision/supervisor.ts'],
-      exits: ['src/bin.ts', 'src/supervision/command-run.ts'],
+      exits: ['src/bin.ts', 'src/own-process/sending.ts'],
     });
   });
 
@@ -1913,7 +1911,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
     const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
-    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    write(project, aPackageOfCode('thrown', 'module', "throw 'thrown';\n"));
     appended(project, 'src/contract/index.ts', "try { await import('thrown'); } catch {}");
 
     const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
@@ -1926,7 +1924,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
     const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
-    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    write(project, aPackageOfCode('thrown', 'module', "throw 'thrown';\n"));
     const required =
       "process.getBuiltinModule('node:module').createRequire(import.meta.url)('thrown');";
     appended(project, 'src/contract/index.ts', `try { ${required} } catch {}`);
@@ -1941,7 +1939,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
     const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
-    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    write(project, aPackageOfCode('thrown', 'module', "throw 'thrown';\n"));
     appended(project, 'src/contract/index.ts', "import.meta.resolve('thrown');");
 
     const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
@@ -2099,7 +2097,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
 
     const [line] = ran.stderr.split('\n');
     expect(line).toMatch(
-      /^cf-loom failed: src\/supervision\/frames\.ts:\d+: boom in the supervisor$/,
+      /^cf-loom failed: src\/own-process\/frames\.ts:\d+: boom in the supervisor$/,
     );
     expect(ran.status).toBe(3);
     expect(ran.stderr).toBe(`${line}\n`);
@@ -2633,18 +2631,6 @@ describe('cf-loom generate: a Definitions Package’s Root', () => {
   });
 });
 
-/** A package installed under `node_modules/<name>`, its package.json named and versioned, with its files. */
-function anInstalledPackage(
-  name: string,
-  manifest: Readonly<Record<string, unknown>>,
-  files: Readonly<Record<string, string>>,
-): Readonly<Record<string, string>> {
-  const at = `node_modules/${name}`;
-  const written = Object.entries(files).map(([path, text]) => [`${at}/${path}`, text]);
-  const packageJson = JSON.stringify({ name, version: '1.2.3', type: 'module', ...manifest });
-  return { [`${at}/package.json`]: packageJson, ...Object.fromEntries(written) };
-}
-
 /** A module declaring a Definitions Package with a Guard, whose not-found code is `code`, so a Snapshot tells which module the Root holds. */
 function definitionsModuleOf(code: string): string {
   return [
@@ -2903,7 +2889,7 @@ describe('cf-loom generate: the Definitions Packages the Contract imports', () =
       status: 3,
       stdout: '',
       stderr:
-        'standardRejections is exported by both @org/definitions and @org/other, and neither imports it from the other: import it from one package\n',
+        'standardRejections is exported by both @org/definitions and @org/other, and their imports do not tell which one declares it: import it from one package\n',
     });
   });
 
@@ -2928,7 +2914,7 @@ describe('cf-loom generate: the Definitions Packages the Contract imports', () =
       status: 3,
       stdout: '',
       stderr:
-        'standardRejections is exported by both "a, b" and c, and neither imports it from the other: import it from one package\n',
+        'standardRejections is exported by both "a, b" and c, and their imports do not tell which one declares it: import it from one package\n',
     });
   });
 
@@ -3431,7 +3417,7 @@ describe('cf-loom generate: the package a module belongs to', () => {
       status: 1,
       stdout: '',
       stderr:
-        'guards.apiKey definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/other, and neither imports it from the other\n',
+        'guards.apiKey definitions-ambiguous: A declaration belongs to one Definitions Package: exported by both @org/definitions and @org/other, and their imports do not tell which one declares it\n',
     });
   });
 
@@ -5548,13 +5534,6 @@ const aRootWithoutEndpoints: Files = {
   ].join('\n'),
 };
 
-/** The Root file of a Definitions Package, which exports what is given besides `definitions`. */
-function aDefinitionsModule(exported: readonly string[] = []): string {
-  const imports =
-    "import { defineDefinitions, defineGuard, defineRejection } from '@cf-loom/contract';";
-  return [imports, ...exported, 'export const definitions = defineDefinitions({});', ''].join('\n');
-}
-
 const aMoney = [
   "import { z } from 'zod';",
   'export const money = z.object({ amount: z.number() });',
@@ -5564,30 +5543,6 @@ const aGone =
   "export const gone = defineRejection({ code: 'GONE', status: 410, message: 'Gone' });";
 const aGuardNamedWithAnUnderscore =
   "export const apiKey = defineGuard({ name: 'api_key', description: 'A key' });";
-
-/**
- * The Definitions Package `@org/definitions` as its author left it once built: its `dist` is the
- * JavaScript of `source` unless `built` says it was built from other source.
- */
-function aBuiltDefinitions(
-  manifest: Readonly<Record<string, unknown>> = {},
-  { source = aDefinitionsModule(), built = source }: { source?: string; built?: string } = {},
-): Files {
-  return {
-    ...aDefinitionsRoot,
-    'package.json': JSON.stringify({
-      name: '@org/definitions',
-      version: '0.0.0',
-      type: 'module',
-      exports: './dist/index.js',
-      files: ['dist'],
-      ...manifest,
-    }),
-    'src/definitions/index.ts': source,
-    'dist/index.js': built,
-    'dist/index.d.ts': 'export {};\n',
-  };
-}
 
 /** Runs `publish` against a registry that serves what is given, with the login of the lab. */
 function publishedAgainst(lab: Lab, changed: Checkable, ...args: string[]) {
@@ -8680,6 +8635,128 @@ describe.concurrent('cf-loom publish', () => {
       stdout: `${JSON.stringify(document)}\n`,
       stderr: `${line}\n`,
     });
+  });
+
+  test('a Definitions Package whose built entry writes on stdout and stderr is published, and only cf-loom’s lines are printed', async ({
+    lab,
+  }) => {
+    const source = aDefinitionsModule();
+    const built = `${Object.values(writers).join('\n')}\n${source}`;
+    const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source, built }));
+
+    const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+    const published = `${neverPublished(registry, '@org/definitions')}\nPublished @org/definitions@1.0.0\n`;
+    expect(ran).toEqual({ status: 0, stdout: published, stderr: '' });
+  });
+
+  test.for(
+    (Object.keys(enders) as Ender[]).flatMap((ender) =>
+      (['lines', 'json'] as const).map((output) => [ender, output] as const),
+    ),
+  )(
+    'a built entry that writes, then ends its process by %s, ends publish under %s in one line, and nothing is put or left behind',
+    async ([ender, output], { lab }) => {
+      const [code, line] = enders[ender];
+      const source = aDefinitionsModule();
+      const built = `${Object.values(writers).join('\n')}\n${code}\n${source}`;
+      const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source, built }));
+      const args = output === 'json' ? ['--json'] : [];
+
+      const { ran, registry } = await publishedAgainst(lab, { project, served: {} }, ...args);
+
+      expect(ran).toMatchObject({ status: 3, stderr: `${line}\n` });
+      if (output === 'json') {
+        expect(documentOf(ran)).toMatchObject({ status: 3, errors: [line], published: false });
+      } else {
+        expect(ran.stdout).toBe(`${neverPublished(registry, '@org/definitions')}\n`);
+      }
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test.for([
+    [
+      'bytes no frame begins with',
+      'no frame\\n',
+      /^cf-loom failed: src\/own-process\/frames\.ts:\d+: fd 3 holds bytes no frame begins with\n$/,
+    ],
+    ['the start of a frame, then ends', 'x 0 10 0\\nabc', endedWith(0)],
+  ] as const)(
+    'a built entry that sends %s on fd 3 is not published, and nothing is left behind',
+    async ([, sent, printed], { lab }) => {
+      const source = aDefinitionsModule();
+      const written = `process.getBuiltinModule('node:fs').writeSync(3, '${sent}');`;
+      const built = `${written}\nprocess.exit(0);\n${source}`;
+      const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source, built }));
+
+      const { ran, registry } = await publishedAgainst(lab, { project, served: {} });
+
+      expect(ran.status).toBe(3);
+      expect(ran.stderr).toMatch(printed);
+      expect(ran.stderr.split('\n')).toHaveLength(2);
+      expect(putRequestsOf(registry)).toEqual([]);
+      expect(leftBehindIn(project)).toEqual([]);
+    },
+  );
+
+  test('a throw of cf-loom’s own while it checks a built entry is one cf-loom failed line', async ({
+    lab,
+  }) => {
+    const project = await aGeneratedProject(lab, aBuiltDefinitions());
+    const preload = [
+      "if (/built-entry-process\\.[jt]s$/.test(process.argv[1] ?? '')) {",
+      '  const { alloc } = Buffer;',
+      '  Buffer.alloc = (...args) => {',
+      '    Buffer.alloc = alloc;',
+      "    throw new Error('boom in the check');",
+      '  };',
+      '}',
+      '',
+    ].join('\n');
+    write(project, { 'node_modules/preload/preload.mjs': preload });
+    const registry = await lab.aRegistry({});
+    const hook = pathToFileURL(join(project, 'node_modules/preload/preload.mjs')).href;
+    const preloaded = Object.fromEntries([
+      ...Object.entries(lab.anNpmEnvironment({ userConfig: loginTo(registry) })),
+      ['NODE_OPTIONS', `--import ${hook}`],
+    ]);
+
+    const ran = await cfLoomWith(project, preloaded, 'publish');
+
+    expect(ran.status).toBe(3);
+    expect(ran.stderr).toMatch(
+      /^cf-loom failed: src\/commands\/built-entry-process\.ts:\d+: boom in the check\n$/,
+    );
+    expect(leftBehindIn(project)).toEqual([]);
+  });
+
+  test('the process that imports a built entry which never ends is gone once the CLI’s own process is stopped', async ({
+    lab,
+    onTestFinished,
+  }) => {
+    const source = aDefinitionsModule();
+    const project = await aGeneratedProject(lab, aBuiltDefinitions({}, { source }));
+    const recordPid = `process.getBuiltinModule('node:fs').writeFileSync('command-pid.txt', String(process.pid));`;
+    const waiting = 'await new Promise(() => setInterval(() => {}, 1000));';
+    write(project, { 'dist/index.js': `${recordPid}\n${waiting}\n${source}` });
+    const registry = await lab.aRegistry({});
+    const cli = spawn(process.execPath, [bin, 'publish'], {
+      cwd: project,
+      env: lab.anNpmEnvironment({ userConfig: loginTo(registry) }),
+      stdio: 'ignore',
+    });
+    onTestFinished(() => {
+      cli.kill('SIGKILL');
+    });
+    const entryPid = await recordedPidIn(project);
+    onTestFinished(() => stopped(entryPid));
+
+    cli.kill('SIGKILL');
+
+    await untilGone(entryPid);
+    expect(isAlive(entryPid)).toBe(false);
   });
 
   test.skipIf(isRoot)(

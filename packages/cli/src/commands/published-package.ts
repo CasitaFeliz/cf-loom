@@ -42,7 +42,7 @@ export type PublishMode = 'publish' | 'dry-run';
 export type ToPublish = {
   readonly mode: PublishMode;
   readonly project: Project;
-  readonly declared: Pick<BuiltProject, 'text'>;
+  readonly declared: Pick<BuiltProject, 'bytes'>;
   readonly published: PublishedSnapshot;
   readonly text: string;
   readonly peerRanges: PeerRanges;
@@ -135,7 +135,7 @@ function stagedPackageOf(
     case 'application':
       return { mode, build: { kind: 'none' }, packing, tag, listing };
     case 'definitions': {
-      const entry = { project, staged, declared };
+      const entry = { directory: project.directory, staged, declared };
       return { mode, build: { kind: 'by-author', entry }, packing, tag, listing };
     }
   }
