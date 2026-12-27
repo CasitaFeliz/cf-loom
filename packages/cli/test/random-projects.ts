@@ -1,8 +1,4 @@
-import {
-  aBuiltDefinitionsPackage,
-  anInstalledPackage,
-  type ProjectFiles,
-} from './declaring-packages.ts';
+import { aBuiltDefinitions, aPackageOfCode, type ProjectFiles } from './declaring-packages.ts';
 import {
   type Draw,
   type DrawnModule,
@@ -35,7 +31,7 @@ function filesOf(graphs: readonly Graph[]): ProjectFiles {
 }
 
 /** The origin each graph's Rejection and Guard have: the package that declares them. */
-function originsOf(graphs: readonly Graph[]): Readonly<Record<string, string>> {
+function drawnOriginsOf(graphs: readonly Graph[]): Readonly<Record<string, string>> {
   const origins = graphs.flatMap(({ index, packages }) =>
     [`LOCKED_${index}`, `key${index}`].map((name) => [name, `${packages.declarer}@1.0.0`]),
   );
@@ -68,7 +64,7 @@ export function randomContract(seed: number, config: string): RandomContract {
   const graphs = drawnGraphs(draw);
   const own = (graph: Graph) => {
     const text = `export { key, locked } from '${graph.taken.specifier}';`;
-    return anInstalledPackage(`@org/own${graph.index}`, 'module', text);
+    return aPackageOfCode(`@org/own${graph.index}`, 'module', text);
   };
   const quiet = {
     'package.json': JSON.stringify({ name: '@org/orders-service', type: 'module' }),
@@ -90,7 +86,7 @@ export function randomContract(seed: number, config: string): RandomContract {
     'cf-loom.config.ts': `${loadingAll('./src/contract/')}\n${config}`,
     'src/contract/unlisted.ts': `${loadingAll('./')}\n`,
   };
-  return { quiet, busy, origins: originsOf(graphs), drawn: draw.drawn };
+  return { quiet, busy, origins: drawnOriginsOf(graphs), drawn: draw.drawn };
 }
 
 function loadingText(draw: Draw, { index, packages, taken }: Graph, folder: string): string {
@@ -152,12 +148,12 @@ export function randomDefinitions(seed: number, config: string): RandomDefinitio
   const [source, built] = [definitionsText(draw, graphs), definitionsText(draw, graphs)];
   const loaded = graphs.map(({ packages }) => reachingOf(draw, draw.pick(packages.modules)));
   const files = {
-    ...aBuiltDefinitionsPackage(source, built),
+    ...aBuiltDefinitions({}, { source, built }),
     'cf-loom.config.ts': `${loaded.join('\n')}\n${config}`,
     ...filesOf(graphs),
   };
   const declarers = graphs.map(({ packages }) => packages.declarer);
-  return { files, origins: originsOf(graphs), declarers, drawn: draw.drawn };
+  return { files, origins: drawnOriginsOf(graphs), declarers, drawn: draw.drawn };
 }
 
 function definitionsText(draw: Draw, graphs: readonly Graph[]): string {

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect } from 'vitest';
 import { cfLoomWith } from '../../test/cf-loom-run.ts';
-import { aContractProject, aProject, lines, removeProjects } from '../../test/cli-project.ts';
+import { aProject, configuration, removeProjects } from '../../test/cli-project.ts';
 import {
-  aBuiltDefinitionsPackage,
-  anInstalledPackage,
+  aBuiltDefinitions,
+  aDefinitionsModule,
+  aPackageOfCode,
   bothPackages,
   lockedFromDefs,
   originsOf,
@@ -19,26 +20,15 @@ import { entriesOf } from '../../test/tarball.ts';
 
 afterEach(removeProjects);
 
-const { 'cf-loom.config.ts': config = '' } = aContractProject([]);
-
 const noFiles: ProjectFiles = {};
 
 const stale =
   "@org/definitions's built files are not what contract.snapshot.json describes: build, then publish\n";
 
-/** The module of a Definitions Package that also holds the lines. */
-function aDefinitionsModule(...more: readonly string[]): string {
-  return lines([
-    "import { defineDefinitions, defineRejection } from '@cf-loom/contract';",
-    'export const definitions = defineDefinitions({});',
-    ...more,
-  ]);
-}
-
 /** The module of a Definitions Package whose Rejection's message is what the code gives. */
 function aModuleSaying(message: string, ...first: readonly string[]): string {
   const said = `export const said = defineRejection({ code: 'SAID', status: 409, message: ${message} });`;
-  return aDefinitionsModule(...first, said);
+  return aDefinitionsModule([...first, said]);
 }
 
 /** Generates the project's Definitions Package, then publishes it to a registry that lists each package at 1.0.0, with `WHO` given to both. */
@@ -105,8 +95,8 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
       "process.getBuiltinModule('node:module').registerHooks({ resolve: (name, context, next) => next(name === 'x' ? 'y' : name, context) });",
       aModuleSaying('who', "import { who } from 'x';"),
       {
-        ...anInstalledPackage('x', 'module', "export const who = 'x';"),
-        ...anInstalledPackage('y', 'module', "export const who = 'y';"),
+        ...aPackageOfCode('x', 'module', "export const who = 'x';"),
+        ...aPackageOfCode('y', 'module', "export const who = 'y';"),
       },
       'x',
     ],
@@ -114,8 +104,8 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
     'a configuration that %s changes nothing of what is generated and published',
     async ([, code, source, installed, message], { lab }) => {
       const files = {
-        'cf-loom.config.ts': `${config}${code}\n`,
-        ...aBuiltDefinitionsPackage(source),
+        'cf-loom.config.ts': `${configuration}${code}\n`,
+        ...aBuiltDefinitions({}, { source }),
         ...installed,
       };
 
@@ -135,8 +125,8 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
     async ([, code, message], { lab }) => {
       const source = aModuleSaying(message, "import './who.js';");
       const files = {
-        'cf-loom.config.ts': config,
-        ...aBuiltDefinitionsPackage(source, aModuleSaying(message)),
+        'cf-loom.config.ts': configuration,
+        ...aBuiltDefinitions({}, { source, built: aModuleSaying(message) }),
         'src/definitions/who.js': `${code}\n`,
       };
 
@@ -152,8 +142,11 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
     'one that exports a Rejection it takes from a %s package that re-exports it is published',
     async (type, { lab }) => {
       const files = {
-        'cf-loom.config.ts': config,
-        ...aBuiltDefinitionsPackage(aDefinitionsModule("export { locked } from '@org/re';")),
+        'cf-loom.config.ts': configuration,
+        ...aBuiltDefinitions(
+          {},
+          { source: aDefinitionsModule(["export { locked } from '@org/re';"]) },
+        ),
         ...bothPackages(type),
       };
 
@@ -168,7 +161,7 @@ describe('cf-loom publish: what reaches the built entry of a Definitions Package
   test('random packages: the built entry declares what the source does, whichever modules each takes from', async ({
     lab,
   }) => {
-    const { files, origins, declarers, drawn } = randomDefinitions(3, config);
+    const { files, origins, declarers, drawn } = randomDefinitions(3, configuration);
 
     const { project, generated, ran } = await generatedAndPublished(lab, files, declarers);
 

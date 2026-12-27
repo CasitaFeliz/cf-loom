@@ -126,7 +126,8 @@ export const staleSnapshotLine =
 
 const manifest = JSON.stringify({ name: '@org/orders-service', type: 'module' });
 
-const config = lines([
+/** The CLI's configuration file, which sets nothing. */
+export const configuration = lines([
   "import { defineConfig } from '@cf-loom/cli';",
   '',
   'export const config = defineConfig({});',
@@ -136,7 +137,7 @@ const config = lines([
 export function aContractProject(root: readonly string[]): Readonly<Record<string, string>> {
   return {
     'package.json': manifest,
-    'cf-loom.config.ts': config,
+    'cf-loom.config.ts': configuration,
     'src/contract/index.ts': lines(root),
   };
 }
@@ -144,7 +145,7 @@ export function aContractProject(root: readonly string[]): Readonly<Record<strin
 /** The files of a project whose Root is an Application’s Contract. */
 export const anApplication: Readonly<Record<string, string>> = {
   'package.json': manifest,
-  'cf-loom.config.ts': config,
+  'cf-loom.config.ts': configuration,
   'src/contract/index.ts': lines([
     "import { defineApplication } from '@cf-loom/contract';",
     "export const application = defineApplication({ name: 'orders-service', dependencies: [] });",
@@ -154,7 +155,7 @@ export const anApplication: Readonly<Record<string, string>> = {
 /** The files of a project whose Root is a Definitions Package. */
 export const aDefinitionsPackage: Readonly<Record<string, string>> = {
   'package.json': manifest,
-  'cf-loom.config.ts': config,
+  'cf-loom.config.ts': configuration,
   'src/definitions/index.ts': lines([
     "import { defineDefinitions } from '@cf-loom/contract';",
     'export const definitions = defineDefinitions({});',

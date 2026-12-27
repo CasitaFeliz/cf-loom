@@ -1,7 +1,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
-import { aContractProject, aProject, cfLoom, removeProjects } from '../../test/cli-project.ts';
+import {
+  aContractProject,
+  aProject,
+  cfLoom,
+  configuration,
+  removeProjects,
+} from '../../test/cli-project.ts';
 import {
   aRootLocking,
   bothPackages,
@@ -12,8 +18,6 @@ import {
 import { everyDrawn, randomContract } from '../../test/random-projects.ts';
 
 afterEach(removeProjects);
-
-const { 'cf-loom.config.ts': config = '' } = aContractProject([]);
 
 /** Every file `generate` wrote under the project, by path. */
 function writtenIn(project: string): ProjectFiles {
@@ -31,7 +35,7 @@ describe('cf-loom generate: what the project’s other code loads', () => {
     const files = aContractProject(["import { defineService } from '@cf-loom/contract';"]);
     const project = aProject({
       ...files,
-      'cf-loom.config.ts': `${logging('configuration')}${config}`,
+      'cf-loom.config.ts': `${logging('configuration')}${configuration}`,
       'src/contract/index.ts': `${logging('Root')}${files['src/contract/index.ts']}export const service = defineService({ name: 'orders-service', groups: [] });\n`,
       'src/contract/unlisted.ts': logging('unlisted'),
     });
@@ -56,7 +60,7 @@ describe('cf-loom generate: what the project’s other code loads', () => {
       const project = aProject({
         ...aContractProject(aRootLocking("import { locked } from './rejections.ts';")),
         'src/contract/rejections.ts': "export { locked } from '@org/re';\n",
-        'cf-loom.config.ts': `import '${specifier}';\n${config}`,
+        'cf-loom.config.ts': `import '${specifier}';\n${configuration}`,
         ...bothPackages(type),
       });
 
@@ -70,7 +74,7 @@ describe('cf-loom generate: what the project’s other code loads', () => {
   test.for([0, 1, 2])(
     'random packages: what generate writes is the same whatever else loads them (seed %i)',
     (seed) => {
-      const { quiet, busy, origins, drawn } = randomContract(seed, config);
+      const { quiet, busy, origins, drawn } = randomContract(seed, configuration);
       const quietProject = aProject(quiet);
       const busyProject = aProject(busy);
 

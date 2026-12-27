@@ -7,14 +7,18 @@ import {
   aContractProject,
   aProject,
   cfLoom,
+  configuration,
   lines,
   removeProjects,
+  valueAt,
 } from '../../test/cli-project.ts';
 import {
-  aBuiltDefinitionsPackage,
+  aBuiltDefinitions,
   aLoggingPackage,
+  aPackageOfCode,
   aRootLocking,
   declaring,
+  originsOf,
   requiring,
 } from '../../test/declaring-packages.ts';
 import { loginTo } from '../../test/npm-environment.ts';
@@ -33,8 +37,7 @@ const service = [
 const reexporting = "export { definitions, locked } from 'defs';";
 
 function originOfLocked(project: string): unknown {
-  const snapshot = JSON.parse(readFileSync(join(project, 'contract.snapshot.json'), 'utf8'));
-  return snapshot.codes.LOCKED.origin;
+  return valueAt(originsOf(project), 'LOCKED');
 }
 
 /** The packages whose code ran since the last call, in order of name, once for each run. */
@@ -52,7 +55,7 @@ function runsByLabel(
 ): Readonly<Record<string, number>> {
   const counted = Object.entries(labels).map(([name, label]) => [
     label,
-    ran.filter((one) => one === name).length,
+    ran.filter((ranName) => ranName === name).length,
   ]);
   return Object.fromEntries(counted);
 }
@@ -283,15 +286,11 @@ describe('cf-loom generate: the packages the Root reaches', () => {
       ]),
       ...payments,
       [at]: `import '${mirror}';\n${payments[at]}`,
-      ...{
-        [`node_modules/${mirror}/package.json`]: JSON.stringify({
-          name: mirror,
-          version: '1.0.0',
-          type: 'module',
-          main: 'index.js',
-        }),
-        [`node_modules/${mirror}/index.js`]: `export { paymentSettledV1 } from '${paymentsSpecifier}';\n`,
-      },
+      ...aPackageOfCode(
+        mirror,
+        'module',
+        `export { paymentSettledV1 } from '${paymentsSpecifier}';`,
+      ),
     });
 
     const ran = cfLoom(project, 'generate');
@@ -320,8 +319,8 @@ describe('cf-loom publish: the packages a staged Definitions Package reaches', (
   ] as const)('a Definitions Package that %s is published', async ([, top, code, log], { lab }) => {
     const source = `${top}\nimport { defineDefinitions } from '@cf-loom/contract';\nexport const definitions = defineDefinitions({});\n`;
     const project = aProject({
-      'cf-loom.config.ts': aContractProject([])['cf-loom.config.ts'] ?? '',
-      ...aBuiltDefinitionsPackage(source),
+      'cf-loom.config.ts': configuration,
+      ...aBuiltDefinitions({}, { source }),
       ...aLoggingPackage('x', 'module', code),
     });
     const registry = await lab.aRegistry({});

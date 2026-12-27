@@ -29,6 +29,12 @@ import { afterEach, describe, expect } from 'vitest';
 import { lineBreaks } from '../../contract/test/line-breaks.ts';
 import { canonicalTextOf } from '../test/canonical-text.ts';
 import { bin, cfLoomWith } from '../test/cf-loom-run.ts';
+import {
+  aBuiltDefinitions,
+  aDefinitionsModule,
+  anInstalledPackage,
+  aPackageOfCode,
+} from '../test/declaring-packages.ts';
 import { type Registry, type RegistryOptions, tarballPathOf } from '../test/fake-registry.ts';
 import { defaultLoginTo, loginTo, token } from '../test/npm-environment.ts';
 import { type Lab, test } from '../test/npm-lab.ts';
@@ -1731,14 +1737,6 @@ function appended(project: string, path: string, code: string): void {
   edit(project, path, (text) => `${text}${code}\n`);
 }
 
-/** A package under the project's node_modules whose entry is the code given, CommonJS or an ES module. */
-function aDependency(name: string, type: 'commonjs' | 'module', code: string): Files {
-  return {
-    [`node_modules/${name}/package.json`]: JSON.stringify({ name, type, main: 'index.js' }),
-    [`node_modules/${name}/index.js`]: code,
-  };
-}
-
 /** Where the project's code can sit: every file cf-loom loads, and what they import. */
 const sites = {
   'cf-loom.config.ts': (project: string, code: string) =>
@@ -1749,11 +1747,11 @@ const sites = {
   'a file under src/contract/ the Root does not import': (project: string, code: string) =>
     write(project, { 'src/contract/unlisted.ts': code }),
   'a CommonJS dependency': (project: string, code: string) => {
-    write(project, aDependency('loud-cjs', 'commonjs', code));
+    write(project, aPackageOfCode('loud-cjs', 'commonjs', code));
     appended(project, 'src/contract/index.ts', "import 'loud-cjs';");
   },
   'an ES dependency': (project: string, code: string) => {
-    write(project, aDependency('loud-esm', 'module', code));
+    write(project, aPackageOfCode('loud-esm', 'module', code));
     appended(project, 'src/contract/index.ts', "import 'loud-esm';");
   },
 } as const;
@@ -1913,7 +1911,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
     const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
-    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    write(project, aPackageOfCode('thrown', 'module', "throw 'thrown';\n"));
     appended(project, 'src/contract/index.ts', "try { await import('thrown'); } catch {}");
 
     const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
@@ -1926,7 +1924,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
     const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
-    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    write(project, aPackageOfCode('thrown', 'module', "throw 'thrown';\n"));
     const required =
       "process.getBuiltinModule('node:module').createRequire(import.meta.url)('thrown');";
     appended(project, 'src/contract/index.ts', `try { ${required} } catch {}`);
@@ -1941,7 +1939,7 @@ describe.concurrent('cf-loom: what the project’s code writes or ends', () => {
   }) => {
     const project = await aGeneratedProject(lab, aRoot());
     const clean = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
-    write(project, aDependency('thrown', 'module', "throw 'thrown';\n"));
+    write(project, aPackageOfCode('thrown', 'module', "throw 'thrown';\n"));
     appended(project, 'src/contract/index.ts', "import.meta.resolve('thrown');");
 
     const ran = await cfLoomWith(project, lab.anNpmEnvironment(), 'generate');
@@ -2632,18 +2630,6 @@ describe('cf-loom generate: a Definitions Package’s Root', () => {
     });
   });
 });
-
-/** A package installed under `node_modules/<name>`, its package.json named and versioned, with its files. */
-function anInstalledPackage(
-  name: string,
-  manifest: Readonly<Record<string, unknown>>,
-  files: Readonly<Record<string, string>>,
-): Readonly<Record<string, string>> {
-  const at = `node_modules/${name}`;
-  const written = Object.entries(files).map(([path, text]) => [`${at}/${path}`, text]);
-  const packageJson = JSON.stringify({ name, version: '1.2.3', type: 'module', ...manifest });
-  return { [`${at}/package.json`]: packageJson, ...Object.fromEntries(written) };
-}
 
 /** A module declaring a Definitions Package with a Guard, whose not-found code is `code`, so a Snapshot tells which module the Root holds. */
 function definitionsModuleOf(code: string): string {
@@ -5548,13 +5534,6 @@ const aRootWithoutEndpoints: Files = {
   ].join('\n'),
 };
 
-/** The Root file of a Definitions Package, which exports what is given besides `definitions`. */
-function aDefinitionsModule(exported: readonly string[] = []): string {
-  const imports =
-    "import { defineDefinitions, defineGuard, defineRejection } from '@cf-loom/contract';";
-  return [imports, ...exported, 'export const definitions = defineDefinitions({});', ''].join('\n');
-}
-
 const aMoney = [
   "import { z } from 'zod';",
   'export const money = z.object({ amount: z.number() });',
@@ -5564,30 +5543,6 @@ const aGone =
   "export const gone = defineRejection({ code: 'GONE', status: 410, message: 'Gone' });";
 const aGuardNamedWithAnUnderscore =
   "export const apiKey = defineGuard({ name: 'api_key', description: 'A key' });";
-
-/**
- * The Definitions Package `@org/definitions` as its author left it once built: its `dist` is the
- * JavaScript of `source` unless `built` says it was built from other source.
- */
-function aBuiltDefinitions(
-  manifest: Readonly<Record<string, unknown>> = {},
-  { source = aDefinitionsModule(), built = source }: { source?: string; built?: string } = {},
-): Files {
-  return {
-    ...aDefinitionsRoot,
-    'package.json': JSON.stringify({
-      name: '@org/definitions',
-      version: '0.0.0',
-      type: 'module',
-      exports: './dist/index.js',
-      files: ['dist'],
-      ...manifest,
-    }),
-    'src/definitions/index.ts': source,
-    'dist/index.js': built,
-    'dist/index.d.ts': 'export {};\n',
-  };
-}
 
 /** Runs `publish` against a registry that serves what is given, with the login of the lab. */
 function publishedAgainst(lab: Lab, changed: Checkable, ...args: string[]) {

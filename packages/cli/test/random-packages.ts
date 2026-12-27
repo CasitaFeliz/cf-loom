@@ -1,5 +1,10 @@
 import { seededNext } from '../../contract/test/random-schemas.ts';
-import { type ModuleType, type ProjectFiles, requiring } from './declaring-packages.ts';
+import {
+  anInstalledPackage,
+  type ModuleType,
+  type ProjectFiles,
+  requiring,
+} from './declaring-packages.ts';
 
 /** A module of a drawn package: what names it, whether Node lets a module `require` it, and whether it exports `definitions`. */
 export type DrawnModule = {
@@ -95,18 +100,19 @@ export function drawnPackages(
   const [declarer = prefix] = names;
   for (const packageName of names) {
     const type = awaits && packageName === declarer ? 'commonjs' : draw.pick(moduleTypes);
-    const manifest = { name: packageName, version: '1.0.0', type, main: 'index.js' };
-    files[`node_modules/${packageName}/package.json`] = JSON.stringify(manifest);
+    const written: Record<string, string> = {};
     for (const file of ['index.js', 'other.js', 'sub/deep.js'].slice(0, 1 + draw.below(3))) {
       const specifier = `${packageName}/${file}`;
       const { text, hasDefinitions } =
         modules.length === 0
           ? { text: declaringText(type, { code, guard }), hasDefinitions: true }
           : takingText(draw, { type, awaits, ...sourcesOf(modules, packageName) });
-      files[`node_modules/${specifier}`] = `${text}\n`;
+      written[file] = `${text}\n`;
       const canBeRequired = type === 'commonjs' || !awaits;
       modules.push({ specifier, packageName, canBeRequired, hasDefinitions });
     }
+    const manifest = { version: '1.0.0', type, main: 'index.js' };
+    Object.assign(files, anInstalledPackage(packageName, manifest, written));
   }
   return { files, modules, declarer };
 }

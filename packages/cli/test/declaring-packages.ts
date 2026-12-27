@@ -8,13 +8,22 @@ export type ProjectFiles = Readonly<Record<string, string>>;
 /** The two kinds of package Node loads. */
 export type ModuleType = 'module' | 'commonjs';
 
+/** A package installed under `node_modules/<name>`, its package.json named and versioned, with its files. */
+export function anInstalledPackage(
+  name: string,
+  manifest: Readonly<Record<string, unknown>>,
+  files: ProjectFiles,
+): ProjectFiles {
+  const at = `node_modules/${name}`;
+  const written = Object.entries(files).map(([path, text]) => [`${at}/${path}`, text]);
+  const packageJson = JSON.stringify({ name, version: '1.2.3', type: 'module', ...manifest });
+  return { [`${at}/package.json`]: packageJson, ...Object.fromEntries(written) };
+}
+
 /** An installed package at 1.0.0 whose entry holds the code, and nothing else. */
-export function anInstalledPackage(name: string, type: ModuleType, code: string): ProjectFiles {
-  const manifest = { name, version: '1.0.0', type, main: 'index.js' };
-  return {
-    [`node_modules/${name}/package.json`]: JSON.stringify(manifest),
-    [`node_modules/${name}/index.js`]: `${code}\n`,
-  };
+export function aPackageOfCode(name: string, type: ModuleType, code: string): ProjectFiles {
+  const manifest = { version: '1.0.0', type, main: 'index.js' };
+  return anInstalledPackage(name, manifest, { 'index.js': `${code}\n` });
 }
 
 /** An installed package whose code first appends its name to `ran.log`, in the folder the process runs in. */
@@ -24,7 +33,7 @@ export function aLoggingPackage(name: string, type: ModuleType, code: string): P
     type === 'module'
       ? "import { appendFileSync } from 'node:fs';"
       : "const { appendFileSync } = require('node:fs');";
-  return anInstalledPackage(name, type, `${imported} ${logging}\n${code}`);
+  return aPackageOfCode(name, type, `${imported} ${logging}\n${code}`);
 }
 
 /** Makes `require` in an ES module, which has none. */
@@ -60,17 +69,30 @@ export function aRootLocking(...bringing: readonly string[]): readonly string[] 
   ];
 }
 
-/** The files of a Definitions Package named `@org/definitions` whose source and built entry are the texts given. */
-export function aBuiltDefinitionsPackage(source: string, built = source): ProjectFiles {
-  const manifest = {
-    name: '@org/definitions',
-    version: '0.0.0',
-    type: 'module',
-    exports: './dist/index.js',
-    files: ['dist'],
-  };
+/** The Root file of a Definitions Package, which holds what is given besides `definitions`. */
+export function aDefinitionsModule(exported: readonly string[] = []): string {
+  const imports =
+    "import { defineDefinitions, defineGuard, defineRejection } from '@cf-loom/contract';";
+  return [imports, ...exported, 'export const definitions = defineDefinitions({});', ''].join('\n');
+}
+
+/**
+ * The Definitions Package `@org/definitions` as its author left it once built: its `dist` is the
+ * JavaScript of `source` unless `built` says it was built from other source.
+ */
+export function aBuiltDefinitions(
+  manifest: Readonly<Record<string, unknown>> = {},
+  { source = aDefinitionsModule(), built = source }: { source?: string; built?: string } = {},
+): ProjectFiles {
   return {
-    'package.json': JSON.stringify(manifest),
+    'package.json': JSON.stringify({
+      name: '@org/definitions',
+      version: '0.0.0',
+      type: 'module',
+      exports: './dist/index.js',
+      files: ['dist'],
+      ...manifest,
+    }),
     'src/definitions/index.ts': source,
     'dist/index.js': built,
     'dist/index.d.ts': 'export {};\n',
@@ -89,8 +111,8 @@ export const lockedFromDefs = Object.fromEntries([['LOCKED', '@org/defs@1.0.0']]
 /** `@org/defs`, which declares the Rejection `locked`, and `@org/re`, which takes it from there. */
 export function bothPackages(type: ModuleType): ProjectFiles {
   return {
-    ...anInstalledPackage('@org/defs', type, declaring[type]),
-    ...anInstalledPackage('@org/re', type, reexporting[type]),
+    ...aPackageOfCode('@org/defs', type, declaring[type]),
+    ...aPackageOfCode('@org/re', type, reexporting[type]),
   };
 }
 
