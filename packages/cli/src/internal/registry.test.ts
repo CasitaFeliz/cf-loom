@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import {
   chmodSync,
@@ -14,7 +14,6 @@ import { canonicalTextOf } from '@cf-loom/contract/internal';
 import { describe, expect } from 'vitest';
 import {
   jsonAnswer,
-  packedPathOf,
   type Registry,
   type RegistryOptions,
   tarballPathOf,
@@ -24,16 +23,8 @@ import { type Lab, test } from '../../test/npm-lab.ts';
 import { aPublishedSnapshot, orders, ordersPackage } from '../../test/published-snapshot.ts';
 import { aVersion, type ServedVersion } from '../../test/served-version.ts';
 import { aStubNpm, developersNpm } from '../../test/stub-npm.ts';
-import {
-  aPackageTarball,
-  aTarball,
-  block,
-  integrityOf,
-  type Overwrite,
-  octal,
-  tarOf,
-} from '../../test/tarball.ts';
-import { baselineOf, type ReadBaseline } from './index.ts';
+import { aTarball, block, integrityOf, type Overwrite, octal, tarOf } from '../../test/tarball.ts';
+import { baselineOf, type NpmPlace, type ReadBaseline } from './index.ts';
 
 const mebibyte = 1024 * 1024;
 
@@ -91,32 +82,97 @@ type Arranged = {
   readonly env: readonly (readonly [string, string])[];
 };
 
-/** Each source of `workspaces=true` npm reads, as the arrangement of a place that has it. */
-const workspacesSettings: readonly (readonly [string, (login: string) => Arranged])[] = [
+/** A setting of npm's and its value. */
+type Setting = readonly [string, string];
+
+function npmrcOf(settings: readonly Setting[]): string {
+  return settings.map(([name, value]) => `${name}=${value}\n`).join('');
+}
+
+type SettingSource = (login: string, settings: readonly Setting[]) => Arranged;
+
+/** Each `.npmrc` npm reads, as the arrangement of a place that has the settings given in it. */
+const npmrcSources: readonly (readonly [string, SettingSource])[] = [
   [
     'project .npmrc',
-    (login) => ({ options: { projectConfig: 'workspaces=true\n', userConfig: login }, env: [] }),
-  ],
-  [
-    'project .npmrc with include-workspace-root',
-    (login) => ({
-      options: {
-        projectConfig: 'workspaces=true\ninclude-workspace-root=true\n',
-        userConfig: login,
-      },
+    (login, settings) => ({
+      options: { projectConfig: npmrcOf(settings), userConfig: login },
       env: [],
     }),
   ],
-  ['user config', (login) => ({ options: { userConfig: `${login}workspaces=true\n` }, env: [] })],
+  [
+    'user config',
+    (login, settings) => ({ options: { userConfig: login + npmrcOf(settings) }, env: [] }),
+  ],
   [
     'global config',
-    (login) => ({ options: { userConfig: login, globalConfig: 'workspaces=true\n' }, env: [] }),
-  ],
-  [
-    'environment',
-    (login) => ({ options: { userConfig: login }, env: [['npm_config_workspaces', 'true']] }),
+    (login, settings) => ({
+      options: { userConfig: login, globalConfig: npmrcOf(settings) },
+      env: [],
+    }),
   ],
 ];
+
+const environmentSource: readonly [string, SettingSource] = [
+  'environment',
+  (login, settings) => ({
+    options: { userConfig: login },
+    env: settings.map(([name, value]) => [`npm_config_${name.replaceAll('-', '_')}`, value]),
+  }),
+];
+
+const settingSources = [...npmrcSources, environmentSource];
+
+/** Each source of `workspaces=true` npm reads, and the settings it holds there. */
+const workspacesSettings: readonly (readonly [string, SettingSource, readonly Setting[]])[] = [
+  ...settingSources.map(([name, source]) => [name, source, [['workspaces', 'true']]] as const),
+  [
+    'project .npmrc with include-workspace-root',
+    npmrcSources[0]![1],
+    [
+      ['workspaces', 'true'],
+      ['include-workspace-root', 'true'],
+    ],
+  ],
+];
+
+function aPlaceArranged(lab: Lab, { options, env }: Arranged): NpmPlace {
+  const place = lab.aPlace(options);
+  return { ...place, env: { ...place.env, ...Object.fromEntries(env) } };
+}
+
+/** The `allow-` settings of the npm on PATH whose default is `all` or `none`, from the settings it lists. */
+function allowSettings(): readonly string[] {
+  const listed = execFileSync('npm', ['config', 'ls', '--long', '--json'], { encoding: 'utf8' });
+  const defaults = Object.entries(JSON.parse(listed));
+  return defaults
+    .filter(([name, value]) => name.startsWith('allow-') && (value === 'all' || value === 'none'))
+    .map(([name]) => name);
+}
+
+/** npm's settings that say what may be installed, at values that let in no version just published. */
+const allowNames = allowSettings();
+const allowNothing = allowNames.map((name) => [name, 'none'] as const);
+const allowRoot = allowNames.map((name) => [name, 'root'] as const);
+const before = [['before', '2020-01-01']] as const;
+const installLimits: readonly (readonly [string, readonly Setting[]])[] = [
+  ['every allow- setting at none', allowNothing],
+  ['every allow- setting at root', allowRoot],
+  ['min-release-age=7', [['min-release-age', '7']]],
+];
+const limitsBySource = [
+  ...installLimits.flatMap(([limit, settings]) =>
+    settingSources.map(([name, source]) => [limit, name, source, settings] as const),
+  ),
+  ['before=2020-01-01', environmentSource[0], environmentSource[1], before] as const,
+];
+
+/** What npm writes when it refuses to start with `--min-release-age` in this place, as npm 11.13.0 does beside a `before`. */
+function refusalToStart({ directory, env }: NpmPlace): string | undefined {
+  const args = ['config', 'get', 'before', '--min-release-age=-36500'];
+  const ran = spawnSync('npm', args, { cwd: directory, env, encoding: 'utf8' });
+  return ran.status === 0 ? undefined : ran.stderr.trim().replace(/\s+/g, ' ');
+}
 
 /** A member of an npm workspaces root, whose `.npmrc` is `rootConfig`, and the `.npmrc` of its own, if any. */
 function aWorkspaceMember(
@@ -503,11 +559,9 @@ describe.concurrent('baselineOf', () => {
 
   test.for(workspacesSettings)(
     'with workspaces=true in the %s, a package the registry does not know has no Baseline once npm reports a user there',
-    async ([, arranged], { lab }) => {
+    async ([, source, settings], { lab }) => {
       const registry = await lab.aRegistry();
-      const { options, env } = arranged(loginTo(registry));
-      const place = lab.aPlace(options);
-      const npm = { ...place, env: { ...place.env, ...Object.fromEntries(env) } };
+      const npm = aPlaceArranged(lab, source(loginTo(registry), settings));
 
       const read = await baselineOf(npm, {
         packageName: ordersPackage,
@@ -1012,14 +1066,73 @@ describe.concurrent('baselineOf', () => {
 
   test('a tarball that npm pack reads from other metadata than npm view fails', async ({ lab }) => {
     const forged = { ...aPublishedSnapshot(orders, '1.0.0'), generator: 'forged' };
-    const packed = aPackageTarball(canonicalTextOf(forged));
+    const viewed = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+    const packed = await lab.aRegistry(
+      ordersWith(aVersion('1.0.0', { snapshotJson: canonicalTextOf(forged) })),
+    );
+    const packing = join(lab.aFolder(), 'packing.npmrc');
+    writeFileSync(packing, loginTo(packed));
+    const redirecting = `if [ "$1" = pack ]; then export npm_config_userconfig='${packing}'; fi`;
+    const path = aStubNpm(lab, `${redirecting}\n${developersNpm}`);
+    const npm = lab.aPlace({ userConfig: loginTo(viewed), path });
 
-    const { read, registry } = await readOrders(lab, ordersWith(aVersion('1.0.0', { packed })));
+    const read = await baselineOf(npm, {
+      packageName: ordersPackage,
+      declared: orders,
+      against: undefined,
+    });
 
     expect(failureIn(read)).toBe(
       `${ordersPackage}@1.0.0's tarball does not match the sha512 integrity npm view lists`,
     );
-    expect(tarballsRequested(registry)).toEqual([packedPathOf(ordersPackage, '1.0.0')]);
+    expect(tarballsRequested(packed)).toEqual([tarballPathOf(ordersPackage, '1.0.0')]);
+  });
+
+  test.for(limitsBySource)(
+    'a version just published is read under %s in the %s',
+    async ([, , source, settings], { lab }) => {
+      expect(allowNames).toContain('allow-git');
+      const registry = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+      const npm = aPlaceArranged(lab, source(loginTo(registry), settings));
+
+      const read = await baselineOf(npm, {
+        packageName: ordersPackage,
+        declared: orders,
+        against: undefined,
+      });
+
+      expect(baselineIn(read).snapshot.version).toBe('1.0.0');
+    },
+  );
+
+  test.for(npmrcSources)(
+    'a version just published is read under a before in the %s, unless npm refuses to start with it beside --min-release-age',
+    async ([, source], { lab }) => {
+      const registry = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+      const npm = aPlaceArranged(lab, source(loginTo(registry), before));
+
+      const read = await baselineOf(npm, {
+        packageName: ordersPackage,
+        declared: orders,
+        against: undefined,
+      });
+
+      const refusal = refusalToStart(npm);
+      const line = `npm pack ${ordersPackage}@1.0.0 failed: ${refusal}`;
+      expect(read.kind === 'failed' ? read.message : read.kind).toBe(
+        refusal === undefined ? 'read' : line,
+      );
+    },
+  );
+
+  test('a version published by a registry whose clock is two days ahead is read', async ({
+    lab,
+  }) => {
+    const publishedAheadBy = 2 * 24 * 60 * 60 * 1000;
+
+    const { read } = await readOrders(lab, ordersWith(aVersion('1.0.0', { publishedAheadBy })));
+
+    expect(baselineIn(read).snapshot.version).toBe('1.0.0');
   });
 
   test.for([404, 500])('a tarball the registry answers with %s fails', async (status, { lab }) => {
@@ -1123,6 +1236,64 @@ describe.concurrent('baselineOf', () => {
     expect(failureIn(read)).toBe(
       `npm view ${ordersPackage} printed no JSON: npm is not itself today`,
     );
+  });
+
+  test.for([
+    ['as npm logs by default', ''],
+    ['with every log of npm on', 'loglevel=silly\n'],
+    ['with no log of npm on', 'loglevel=silent\n'],
+    ['with a setting npm does not know', 'no-such-setting=1\n'],
+  ] as const)(
+    'an npm error with no code fails with its summary, %s',
+    async ([, logging], { lab }) => {
+      const registry = await lab.aRegistry(ordersWith(aVersion('1.0.0')));
+      const projectConfig = `fetch-retry-maxtimeout=7\n${logging}`;
+      const npm = lab.aPlace({ userConfig: loginTo(registry), projectConfig });
+
+      const read = await baselineOf(npm, {
+        packageName: ordersPackage,
+        declared: orders,
+        against: undefined,
+      });
+
+      expect(failureIn(read)).toBe(
+        `npm view ${ordersPackage} failed: minTimeout is greater than maxTimeout`,
+      );
+    },
+  );
+
+  test.for([
+    [
+      'all it printed on stderr, on one line, without the credentials of a URL',
+      'printf "stopped\\ncause https://user:password@host/\\n" >&2',
+      'failed: stopped cause https://host/',
+    ],
+    ['its exit status when it printed nothing', 'true', 'failed: exit status 7'],
+    [
+      'its stderr when the error it printed has a blank summary and no code',
+      `echo '{"error":{"summary":" "}}'; echo stopped >&2`,
+      'failed: stopped',
+    ],
+    [
+      'its code and summary, whose bracket a URL with a query does not take with it',
+      `echo '{"error":{"code":"E403","summary":"Forbidden - GET http://h/x?signature=s"}}'`,
+      'failed (E403: Forbidden - GET http://h/x)',
+    ],
+    [
+      'the code of an error whose summary is blank',
+      `echo '{"error":{"code":"ECONNREFUSED","summary":""}}'`,
+      'failed (ECONNREFUSED: )',
+    ],
+  ] as const)('an npm that exits with an error fails with %s', async ([, body, said], { lab }) => {
+    const npm = lab.aPlace({ path: aStubNpm(lab, `${body}\nexit 7`) });
+
+    const read = await baselineOf(npm, {
+      packageName: ordersPackage,
+      declared: orders,
+      against: undefined,
+    });
+
+    expect(failureIn(read)).toBe(`npm view ${ordersPackage} ${said}`);
   });
 
   test('a tarball larger than 64 MiB fails', async ({ lab }) => {
@@ -1816,7 +1987,7 @@ describe.concurrent('baselineOf', () => {
     );
   });
 
-  test('a failure message is the first line of npm’s summary, with ANSI and control characters removed', async ({
+  test('a failure message is the first line of npm’s summary, without its control characters', async ({
     lab,
   }) => {
     const packument = `/${ordersPackage.replace('/', '%2f')}`;
@@ -1825,7 +1996,7 @@ describe.concurrent('baselineOf', () => {
 
     const { read } = await readOrders(lab, { answers });
 
-    expect(failureIn(read)).toContain('red end)');
+    expect(failureIn(read)).toContain('- [31mred [0m end)');
     expect(failureIn(read)).not.toContain('second line');
     expect(failureIn(read)).not.toMatch(/\p{Cc}/u);
   });

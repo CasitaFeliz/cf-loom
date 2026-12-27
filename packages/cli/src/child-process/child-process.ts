@@ -85,7 +85,7 @@ export function unrunnableOf(error: Error): Unrunnable {
   return { kind: 'unrunnable', reason: lineOf(error.message) };
 }
 
-/** A failure as a value: a program's text can hold ANSI and line breaks, a message never does. */
+/** A failure as a value: a program's text can hold control characters and line breaks, a message never does. */
 export function failed(message: string): Failed {
   return { kind: 'failed', message: lineOf(message) };
 }

@@ -16,8 +16,8 @@ import type { ExpectedSnapshot } from './versions.ts';
 const maxTarballBytes = 64 * 1024 * 1024;
 const snapshotFile = 'snapshot.json';
 
-/** What `npm pack` is given, and what the package is called in a line: a version's spec in the registry, or a staged folder with the spec it will have. */
-export type PackTarget = { readonly spec: string; readonly target: string };
+/** `given` is what `npm pack` is given: a version's spec or a staged folder, and the call's npm settings. A line calls the package `spec`. */
+export type PackTarget = { readonly spec: string; readonly given: readonly string[] };
 
 /** A tarball `npm pack` wrote: its bytes. */
 export type PackedTarball = {
@@ -39,11 +39,11 @@ export function unreadable(spec: string, reason: string): Failed {
  */
 export async function packedTarballOf(
   npm: NpmPlace,
-  { spec, target }: PackTarget,
+  { spec, given }: PackTarget,
   folder: string,
 ): Promise<PackedTarball | Failed> {
   const label = `npm pack ${spec}`;
-  const args = ['pack', target, '--pack-destination', folder, '--ignore-scripts'];
+  const args = ['pack', ...given, '--pack-destination', folder, '--ignore-scripts'];
   const run = await jsonFromNpm(npm, { label, args }, packedReport);
   switch (run.kind) {
     case 'json': {

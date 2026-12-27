@@ -16,6 +16,13 @@ import type { ExpectedSnapshot } from './versions.ts';
 export type Download = { readonly expected: ExpectedSnapshot; readonly digests: readonly string[] };
 
 /**
+ * npm's settings for what may be installed, set aside for the one call that reads a published
+ * version and installs nothing. The age is a century ahead, since npm 11.13.0 reads 0 as published
+ * before this machine's clock, which the registry's may be ahead of.
+ */
+const anyPublishedVersion = ['--allow-remote=all', '--min-release-age=-36500'];
+
+/**
  * Downloads a package's tarball with `npm pack`, requires its bytes to hash to one of the sha512
  * digests `npm view` listed, and reads its published Snapshot; the folder it packs into is
  * removed on a best-effort basis.
@@ -49,7 +56,8 @@ async function snapshotPacked(
   folder: string,
 ): Promise<PublishedIn | Failed> {
   const { spec } = expected;
-  const packed = await packedTarballOf(npm, { spec, target: spec }, folder);
+  const given = [spec, ...anyPublishedVersion];
+  const packed = await packedTarballOf(npm, { spec, given }, folder);
   if (packed.kind === 'failed') {
     return packed;
   }

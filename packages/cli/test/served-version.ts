@@ -2,15 +2,16 @@ import { canonicalTextOf } from '@cf-loom/contract/internal';
 import { aPublishedSnapshot, type Declared, orders } from './published-snapshot.ts';
 import { aPackageTarball } from './tarball.ts';
 
-/** A version of a package as the fake registry serves it: its manifest, its tarball and its `dist`. */
+/** A version of a package as the fake registry serves it: its manifest, its tarball, when it was published and its `dist`. */
 export type ServedVersion = {
   readonly version: string;
   readonly manifest: Readonly<Record<string, unknown>>;
   readonly tarball: Buffer;
-  readonly packed: Buffer | undefined;
+  readonly publishedAt: string;
   readonly dist: Readonly<Record<string, unknown>> | null;
 };
 
+/** What a served version is given; `publishedAheadBy` is how many milliseconds the registry's clock is ahead of this machine's. */
 export type VersionOptions = {
   readonly declared?: Declared;
   readonly peers?: Readonly<Record<string, string>>;
@@ -19,7 +20,7 @@ export type VersionOptions = {
   readonly manifest?: Readonly<Record<string, unknown>>;
   readonly snapshotJson?: Buffer | string;
   readonly tarball?: Buffer;
-  readonly packed?: Buffer;
+  readonly publishedAheadBy?: number;
   readonly dist?: Readonly<Record<string, unknown>> | null;
 };
 
@@ -38,5 +39,6 @@ export function aVersion(version: string, options: VersionOptions = {}): ServedV
   };
   const tarball = options.tarball ?? aPackageTarball(snapshotJson);
   const dist = options.dist === undefined ? {} : options.dist;
-  return { version, manifest, tarball, packed: options.packed, dist };
+  const publishedAt = new Date(Date.now() + (options.publishedAheadBy ?? 0)).toISOString();
+  return { version, manifest, tarball, publishedAt, dist };
 }
