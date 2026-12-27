@@ -173,9 +173,7 @@ describe('the frames a process that runs the project’s code sends', () => {
 
     const reading = () => reader(Buffer.from(header));
 
-    expect(reading).toThrow(
-      "the process that runs the project's code sent bytes no frame begins with",
-    );
+    expect(reading).toThrow('fd 3 holds bytes no frame begins with');
   });
 
   test('a frame cut short is never read', () => {

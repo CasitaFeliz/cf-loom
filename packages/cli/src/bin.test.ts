@@ -8725,7 +8725,7 @@ describe.concurrent('cf-loom publish', () => {
     [
       'bytes no frame begins with',
       'no frame\\n',
-      /^cf-loom failed: src\/own-process\/frames\.ts:\d+: the process that runs the project's code sent bytes no frame begins with\n$/,
+      /^cf-loom failed: src\/own-process\/frames\.ts:\d+: fd 3 holds bytes no frame begins with\n$/,
     ],
     ['the start of a frame, then ends', 'x 0 10 0\\nabc', endedWith(0)],
   ] as const)(

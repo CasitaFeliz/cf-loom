@@ -94,7 +94,7 @@ function receiverOf(child: ChildProcess, onFound: (frame: FoundFrame) => void): 
   });
   const channel = child.stdio[3];
   if (channel === null || channel === undefined) {
-    throw new Error("the process that runs the project's code has no fd 3");
+    throw new Error('no fd 3');
   }
   channel.on('data', (chunk: Buffer) => {
     if (received.kind === 'failed') {

@@ -40,7 +40,7 @@ const layouts: { readonly [Kind in Frame['kind']]: Layout<Kind> } = {
 
 const kinds = Object.keys(layouts) as readonly Frame['kind'][];
 const lineFeed = 0x0a;
-const malformed = "the process that runs the project's code sent bytes no frame begins with";
+const malformed = 'fd 3 holds bytes no frame begins with';
 
 /** The bytes of a frame, its header line first. */
 export function bytesOf(frame: Frame): Buffer[] {
