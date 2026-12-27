@@ -227,18 +227,13 @@ function refusalOf(call: NpmCall, ended: Extract<ChildRan, { kind: 'errored' }>)
     const reason = exitReasonOf([lineOf(ended.stderr)], ended.status);
     return failed(`${call.label} failed: ${reason}`);
   }
-  const { code, summary } = error;
-  if (!isText(code)) {
+  const summary = lineOf(error.summary);
+  if (!isText(error.code)) {
     return failed(`${call.label} failed: ${summary}`);
   }
-  const message = lineOf(`${call.label} failed (${code}: ${summary})`);
-  return {
-    kind: 'refused',
-    code: lineOf(code),
-    summary: lineOf(summary),
-    printed: summary,
-    message,
-  };
+  const code = lineOf(error.code);
+  const message = `${call.label} failed (${code}: ${summary})`;
+  return { kind: 'refused', code, summary, printed: error.summary, message };
 }
 
 function errorOf(printed: unknown): { code: unknown; summary: string } | undefined {

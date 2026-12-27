@@ -1275,6 +1275,11 @@ describe.concurrent('baselineOf', () => {
       'failed: stopped',
     ],
     [
+      'its code and summary, whose bracket a URL with a query does not take with it',
+      `echo '{"error":{"code":"E403","summary":"Forbidden - GET http://h/x?signature=s"}}'`,
+      'failed (E403: Forbidden - GET http://h/x)',
+    ],
+    [
       'the code of an error whose summary is blank',
       `echo '{"error":{"code":"ECONNREFUSED","summary":""}}'`,
       'failed (ECONNREFUSED: )',
