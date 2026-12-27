@@ -33,11 +33,14 @@ export type Project = {
   readonly rootExports: Readonly<Record<string, unknown>>;
   /** Where the Root file sits, relative to the project, as messages name it. */
   readonly rootFile: string;
-  /** Every Definitions Package the Root's import reached, as Node resolved it, named by its package.json or not. */
+  /** Every Definitions Package among the modules `imported` lists, named by its package.json or not. */
   readonly packages: readonly ImportedDefinitions[];
-  /** Every Contract Package the Root's import reached, as Node resolved it, named by its package.json or not. */
+  /** Every Contract Package among the modules `imported` lists, named by its package.json or not. */
   readonly contractPackages: readonly ImportedContractPackage[];
-  /** Every module of a package the Root's import reached, as Node resolved it. */
+  /**
+   * Every module of another package that Node resolved while the Root was imported or its modules
+   * read, and that has a value to read.
+   */
   readonly imported: readonly ImportedPackage[];
 };
 

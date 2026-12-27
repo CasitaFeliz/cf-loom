@@ -10,7 +10,7 @@ import { contractPackagesOf } from './contract-packages.ts';
 import { definitionsPackagesOf } from './definitions-packages.ts';
 import type { ImportedPackage } from './imported-packages.ts';
 
-/** The Definitions Packages and the Contract Packages the Root's import reached, or why the Contract cannot take its Standard Rejections. */
+/** The Definitions Packages and the Contract Packages among the modules read for a Root, or why the Contract cannot take its Standard Rejections. */
 export type ResolvedPackages =
   | {
       readonly kind: 'resolved';
@@ -20,7 +20,7 @@ export type ResolvedPackages =
   | { readonly kind: 'failed'; readonly message: string };
 
 /**
- * The Definitions Packages and the Contract Packages the Root's import reached, as their
+ * The Definitions Packages and the Contract Packages among the modules read for a Root, as their
  * package.json names them or not; the one a Contract names as `standardRejections` must belong to
  * exactly one of the Definitions Packages, with a name and a version.
  */

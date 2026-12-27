@@ -10,7 +10,10 @@ import {
   packageRootManifestOf,
 } from './package-manifest.ts';
 
-/** A module of a package the Root's import reached, as Node resolved it: the instance the Root holds. */
+/**
+ * A module of another package that Node resolved while the Root was imported or its modules read,
+ * and that has a value to read; one the Root only resolved never ran.
+ */
 export type ImportedPackage = {
   /** The file URL Node resolved it to; specifiers resolving to one URL are one module. */
   readonly url: string;
@@ -27,7 +30,7 @@ export type ImportedPackage = {
   readonly exports: Readonly<Record<string, unknown>>;
 };
 
-/** A Root file as Node imported it, with every package its import reached, or why it could not be. */
+/** A Root file as Node imported it, with those modules, or why it could not be. */
 export type ImportedRoot =
   | {
       readonly kind: 'imported';
@@ -92,15 +95,22 @@ export async function importedRootOf(
   }
 }
 
-/** Every module of another package an import resolved to, with who imports it and by which specifier. */
-async function importedPackagesOf(
-  resolutions: readonly Resolution[],
-  { rootManifest, directory }: { readonly rootManifest: string; readonly directory: string },
-): Promise<readonly ImportedPackage[]> {
-  const projectManifest = realpathSync(rootManifest);
-  const rootOf = rootManifestsOf();
+/** What a module exports, by name. */
+type Exports = Readonly<Record<string, unknown>>;
+
+/** The package.json of the package a module belongs to, by its URL. */
+type RootOf = ReturnType<typeof rootManifestsOf>;
+
+/** The resolutions that cross from one package to another, and what each module they name exports. */
+type Crossing = {
+  readonly resolutions: readonly Resolution[];
+  readonly exportsByUrl: ReadonlyMap<string, Exports>;
+};
+
+/** Reads each module a resolution across packages names; the list grows while it is read, since reading a module links what it imports. */
+async function crossingOf(resolutions: Resolution[], rootOf: RootOf): Promise<Crossing> {
   const crossing: Resolution[] = [];
-  const exportsByUrl = new Map<string, Readonly<Record<string, unknown>>>();
+  const exportsByUrl = new Map<string, Exports>();
   for (const resolution of resolutions) {
     const { parentUrl, url } = resolution;
     if (rootOf(parentUrl)?.path !== rootOf(url)?.path) {
@@ -110,13 +120,23 @@ async function importedPackagesOf(
       }
     }
   }
+  return { resolutions: crossing, exportsByUrl };
+}
+
+/** Every module of another package that was resolved and has a value to read, with who imports it and by which specifier. */
+async function importedPackagesOf(
+  resolutions: Resolution[],
+  { rootManifest, directory }: { readonly rootManifest: string; readonly directory: string },
+): Promise<readonly ImportedPackage[]> {
+  const projectManifest = realpathSync(rootManifest);
+  const rootOf = rootManifestsOf();
+  const crossing = await crossingOf(resolutions, rootOf);
   const packages: ImportedPackage[] = [];
-  for (const url of [...exportsByUrl.keys()].sort(byCodePoint)) {
+  for (const [url, exports] of [...crossing.exportsByUrl].sort(([a], [b]) => byCodePoint(a, b))) {
     const manifest = rootOf(url);
-    const exports = exportsByUrl.get(url) ?? {};
     const isRead = Object.keys(exports).length > 0;
     if (manifest !== undefined && manifest.path !== projectManifest && isRead) {
-      const reaching = crossing.filter((resolution) => resolution.url === url);
+      const reaching = crossing.resolutions.filter((resolution) => resolution.url === url);
       const importers = reaching.map(({ parentUrl }) => rootOf(parentUrl)?.path);
       const fromProject = reaching.filter((_, index) => importers[index] === projectManifest);
       const named = fromProject.map((resolution) => resolution.specifier).filter(isNamed);

@@ -20,7 +20,7 @@ import { type DeclaredRoot, type Project, projectOf } from './project.ts';
 
 /**
  * What every command builds before it writes: the project, its valid Root, the declared Snapshot
- * in canonical order with its text and bytes, and the committed file; or why it could not be built.
+ * in canonical order, and the committed file; or why it could not be built.
  */
 export type Built =
   | {
@@ -28,7 +28,6 @@ export type Built =
       readonly project: Project;
       readonly validated: ValidRoot;
       readonly snapshot: Snapshot;
-      readonly text: string;
       readonly bytes: Buffer;
       readonly committed: Committed;
     }
@@ -72,17 +71,16 @@ export async function builtOf(cwd: string): Promise<Built> {
   if (declared.kind !== 'declared') {
     return declared;
   }
-  const { validated, snapshot, text, bytes } = declared;
-  return { kind: 'built', project, validated, snapshot, text, bytes, committed };
+  const { validated, snapshot, bytes } = declared;
+  return { kind: 'built', project, validated, snapshot, bytes, committed };
 }
 
-/** A Root's declared Snapshot in canonical order with its text and bytes, or why the Root declares none. */
+/** A Root's declared Snapshot in canonical order with its bytes, or why the Root declares none. */
 export type Declared =
   | {
       readonly kind: 'declared';
       readonly validated: ValidRoot;
       readonly snapshot: Snapshot;
-      readonly text: string;
       readonly bytes: Buffer;
     }
   | ProjectFailure;
@@ -106,8 +104,8 @@ export function declaredOf(declaring: DeclaredRoot): Declared {
         return tooDeep;
       }
       const snapshot = canonicalSnapshotOf(declared);
-      const text = canonicalTextOf(snapshot);
-      return { kind: 'declared', validated, snapshot, text, bytes: Buffer.from(text, 'utf8') };
+      const bytes = Buffer.from(canonicalTextOf(snapshot), 'utf8');
+      return { kind: 'declared', validated, snapshot, bytes };
     }
   }
 }
